@@ -1,0 +1,850 @@
+//! Suivi d'une run, du départ à la fin de quête, et choix du PB.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Equipment, Monster, MonsterStatus, QuestSnapshot, QuestState, SplitTimes, TargetTracker,
+    Weapon, quest::INVESTIGATION,
+};
+
+/// Version du format des journaux.
+const FORMAT: u32 = 1;
+/// Sans données de quête pendant ce délai, la run est considérée comme interrompue.
+const LOST_AFTER_MS: u64 = 3_000;
+/// Un chrono qui recule de plus que ça indique une nouvelle quête.
+const TIMER_RESET_MS: u32 = 5_000;
+/// Le programme a vu le départ si le chrono était encore sous cette valeur.
+const START_WINDOW_MS: u32 = 2_000;
+
+/// Tout ce qui est lu dans le jeu à un instant donné.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Observation {
+    pub quest: QuestSnapshot,
+    pub targets: Vec<i32>,
+    pub monsters: Vec<Monster>,
+    pub weapon: Option<Weapon>,
+    pub players: Option<u8>,
+    pub equipment: Option<Equipment>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RunResult {
+    Cleared,
+    Failed,
+    Abandoned,
+    /// Quête relancée depuis le menu.
+    Retried,
+    /// Jeu fermé, ou quête disparue sans résultat lisible.
+    Interrupted,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonsterRecord {
+    pub target_key: i32,
+    pub id: i32,
+    pub role_id: i32,
+    pub legendary_id: i32,
+    pub max_health: Option<f32>,
+    pub outcome: Option<MonsterStatus>,
+    pub splits: SplitTimes,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub format: u32,
+    pub game_version: String,
+    /// Millisecondes depuis 1970 (heure du PC).
+    pub started_at_ms: u64,
+    pub quest_id: i32,
+    pub quest_origin: Option<i32>,
+    pub quest_level: Option<u8>,
+    /// Agressivité d'une enquête. Absente des journaux les plus anciens.
+    pub quest_strength: Option<u8>,
+    pub result: RunResult,
+    /// Temps retenu pour le PB : la mort ou la capture, sinon le temps officiel.
+    pub final_ms: Option<u32>,
+    /// Mort ou capture du dernier monstre à chasser.
+    pub kill_ms: Option<u32>,
+    /// Chrono du jeu quand la quête se termine.
+    pub official_ms: Option<u32>,
+    /// Faux si le programme a été lancé en cours de quête.
+    pub seen_from_start: bool,
+    /// Arme en main au départ : c'est elle qui compte pour le PB.
+    pub weapon: Option<Weapon>,
+    pub weapons_used: Vec<Weapon>,
+    /// Plus grand nombre de joueurs vu pendant la run.
+    pub players: Option<u8>,
+    /// Équipement au départ. Absent des journaux les plus anciens.
+    pub equipment: Option<Equipment>,
+    pub monsters: Vec<MonsterRecord>,
+    /// Lectures de PV refusées car illisibles ou absurdes.
+    pub rejected_health_readings: u32,
+}
+
+#[derive(PartialEq)]
+enum QuestKey {
+    Quest(i32),
+    /// Toutes les enquêtes partagent le même identifiant : la difficulté le remplace.
+    Investigation {
+        level: u8,
+        strength: u8,
+    },
+}
+
+/// Ce qui rend deux runs comparables.
+#[derive(PartialEq)]
+struct PbKey {
+    quest: QuestKey,
+    /// Identifiant, rôle et niveau de chaque monstre, triés.
+    monsters: Vec<(i32, i32, i32)>,
+    weapon: Weapon,
+    players: u8,
+}
+
+impl RunRecord {
+    /// Paliers de la run. `None` avec plusieurs monstres : chacun garde les siens.
+    pub fn splits(&self) -> Option<SplitTimes> {
+        match self.monsters.as_slice() {
+            [monster] => Some(monster.splits),
+            _ => None,
+        }
+    }
+
+    /// Même quête, mêmes monstres, même type d'arme et même nombre de joueurs.
+    /// Faux si une donnée manque.
+    pub fn is_comparable_to(&self, other: &Self) -> bool {
+        self.pb_key().is_some_and(|key| Some(key) == other.pb_key())
+    }
+
+    pub fn is_investigation(&self) -> bool {
+        self.quest_origin == Some(INVESTIGATION)
+    }
+
+    /// Deux runs se comparent si leurs clés sont égales. `None` si une donnée manque.
+    fn pb_key(&self) -> Option<PbKey> {
+        let mut monsters: Vec<_> = self
+            .monsters
+            .iter()
+            .map(|monster| (monster.id, monster.role_id, monster.legendary_id))
+            .collect();
+        if monsters.is_empty() {
+            return None;
+        }
+        monsters.sort_unstable();
+        let quest = if self.is_investigation() {
+            QuestKey::Investigation {
+                level: self.quest_level?,
+                strength: self.quest_strength?,
+            }
+        } else {
+            QuestKey::Quest(self.quest_id)
+        };
+        Some(PbKey {
+            quest,
+            monsters,
+            weapon: self.weapon?,
+            players: self.players?,
+        })
+    }
+}
+
+/// La run réussie la plus rapide parmi celles comparables à `like`.
+pub fn best_run<'a>(
+    runs: impl IntoIterator<Item = &'a RunRecord>,
+    like: &RunRecord,
+) -> Option<&'a RunRecord> {
+    let key = like.pb_key()?;
+    runs.into_iter()
+        .filter(|run| run.result == RunResult::Cleared && run.final_ms.is_some())
+        .filter(|run| run.pb_key().as_ref() == Some(&key))
+        .min_by_key(|run| run.final_ms)
+}
+
+/// Une ligne du journal.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RunEvent {
+    RunStarted {
+        quest_id: i32,
+        seen_from_start: bool,
+    },
+    State {
+        state: QuestState,
+        codes: Option<(i32, i32)>,
+    },
+    Weapon {
+        weapon: Weapon,
+    },
+    Players {
+        players: u8,
+    },
+    Equipment {
+        equipment: Equipment,
+    },
+    TargetFound {
+        target_key: i32,
+        id: i32,
+        role_id: i32,
+        legendary_id: i32,
+    },
+    Health {
+        target_key: i32,
+        current: f32,
+        max: f32,
+    },
+    Split {
+        target_key: i32,
+        name: &'static str,
+        time_ms: u32,
+    },
+    RunFinished(RunRecord),
+}
+
+struct Target {
+    address: u64,
+    record: MonsterRecord,
+    tracker: TargetTracker,
+    last_health: Option<(f32, f32)>,
+}
+
+struct ActiveRun {
+    record: RunRecord,
+    targets: Vec<Target>,
+    state: QuestState,
+    last_weapon: Option<Weapon>,
+    last_equipment: Option<Equipment>,
+    last_elapsed: u32,
+    lost_since: Option<u64>,
+}
+
+pub struct RunTracker {
+    game_version: String,
+    run: Option<ActiveRun>,
+}
+
+impl RunTracker {
+    pub fn new(game_version: String) -> Self {
+        Self {
+            game_version,
+            run: None,
+        }
+    }
+
+    /// À appeler à chaque lecture. `now_ms` : heure du PC en millisecondes depuis 1970.
+    pub fn update(&mut self, seen: &Observation, now_ms: u64) -> Vec<RunEvent> {
+        let mut events = Vec::new();
+        let quest = &seen.quest;
+        match quest.state {
+            QuestState::Invalid => return events,
+            QuestState::NoQuest | QuestState::NotReady => {
+                if let Some(run) = &mut self.run {
+                    let since = *run.lost_since.get_or_insert(now_ms);
+                    if now_ms.saturating_sub(since) >= LOST_AFTER_MS {
+                        self.finish(RunResult::Interrupted, None, &mut events);
+                    }
+                }
+                return events;
+            }
+            _ => {}
+        }
+        let (Some(quest_id), Some(elapsed)) = (quest.quest_id, quest.elapsed_ms) else {
+            return events;
+        };
+        let elapsed = elapsed as u32;
+
+        if quest.state == QuestState::InQuest {
+            let is_another_quest = self.run.as_ref().is_some_and(|run| {
+                run.record.quest_id != quest_id
+                    || elapsed.saturating_add(TIMER_RESET_MS) < run.last_elapsed
+            });
+            if is_another_quest {
+                self.finish(RunResult::Interrupted, None, &mut events);
+            }
+            if self.run.is_none() {
+                self.start(quest, quest_id, elapsed, now_ms, &mut events);
+            }
+        }
+        let Some(run) = &mut self.run else {
+            return events;
+        };
+        run.lost_since = None;
+        run.last_elapsed = elapsed;
+        if run.state != quest.state {
+            run.state = quest.state;
+            events.push(RunEvent::State {
+                state: quest.state,
+                codes: quest.raw_codes,
+            });
+        }
+        let result = match quest.state {
+            QuestState::Cleared => Some(RunResult::Cleared),
+            QuestState::Failed => Some(RunResult::Failed),
+            QuestState::Abandoned => Some(RunResult::Abandoned),
+            QuestState::Retrying => Some(RunResult::Retried),
+            _ => None,
+        };
+        if !matches!(result, Some(RunResult::Abandoned | RunResult::Retried)) {
+            run.track(seen, elapsed, &mut events);
+        }
+        if let Some(result) = result {
+            self.finish(result, Some(elapsed), &mut events);
+        }
+        events
+    }
+
+    /// Le jeu s'est fermé.
+    pub fn interrupt(&mut self) -> Vec<RunEvent> {
+        let mut events = Vec::new();
+        self.finish(RunResult::Interrupted, None, &mut events);
+        events
+    }
+
+    /// La run en cours, décrite comme si elle s'interrompait maintenant.
+    pub fn current(&self) -> Option<RunRecord> {
+        self.run
+            .as_ref()
+            .map(|run| run.to_record(RunResult::Interrupted, None))
+    }
+
+    fn start(
+        &mut self,
+        quest: &QuestSnapshot,
+        quest_id: i32,
+        elapsed: u32,
+        now_ms: u64,
+        events: &mut Vec<RunEvent>,
+    ) {
+        let seen_from_start = elapsed <= START_WINDOW_MS;
+        events.push(RunEvent::RunStarted {
+            quest_id,
+            seen_from_start,
+        });
+        self.run = Some(ActiveRun {
+            record: RunRecord {
+                format: FORMAT,
+                game_version: self.game_version.clone(),
+                started_at_ms: now_ms,
+                quest_id,
+                quest_origin: quest.origin,
+                quest_level: quest.level,
+                quest_strength: quest.strength,
+                result: RunResult::Interrupted,
+                final_ms: None,
+                kill_ms: None,
+                official_ms: None,
+                seen_from_start,
+                weapon: None,
+                weapons_used: Vec::new(),
+                players: None,
+                equipment: None,
+                monsters: Vec::new(),
+                rejected_health_readings: 0,
+            },
+            targets: Vec::new(),
+            state: quest.state,
+            last_weapon: None,
+            last_equipment: None,
+            last_elapsed: elapsed,
+            lost_since: None,
+        });
+    }
+
+    fn finish(&mut self, result: RunResult, official_ms: Option<u32>, events: &mut Vec<RunEvent>) {
+        let Some(mut run) = self.run.take() else {
+            return;
+        };
+        if result == RunResult::Cleared {
+            for target in &mut run.targets {
+                target.change(events, TargetTracker::confirm_success);
+            }
+        }
+        events.push(RunEvent::RunFinished(run.to_record(result, official_ms)));
+    }
+}
+
+impl ActiveRun {
+    fn track(&mut self, seen: &Observation, elapsed: u32, events: &mut Vec<RunEvent>) {
+        if let Some(weapon) = seen.weapon
+            && self.last_weapon != Some(weapon)
+        {
+            self.last_weapon = Some(weapon);
+            self.record.weapon.get_or_insert(weapon);
+            if !self.record.weapons_used.contains(&weapon) {
+                self.record.weapons_used.push(weapon);
+            }
+            events.push(RunEvent::Weapon { weapon });
+        }
+        if let Some(players) = seen.players
+            && self.record.players.is_none_or(|most| players > most)
+        {
+            self.record.players = Some(players);
+            events.push(RunEvent::Players { players });
+        }
+        // L'arme en main doit faire partie de l'équipement lu, sinon il n'est pas le bon
+        // (équipement prêté par une quête d'arène, par exemple).
+        if let (Some(equipment), Some(weapon)) = (&seen.equipment, seen.weapon)
+            && equipment.has_weapon(weapon)
+            && self.last_equipment.as_ref() != Some(equipment)
+        {
+            self.last_equipment = Some(equipment.clone());
+            self.record
+                .equipment
+                .get_or_insert_with(|| equipment.clone());
+            events.push(RunEvent::Equipment {
+                equipment: equipment.clone(),
+            });
+        }
+        for monster in &seen.monsters {
+            self.track_monster(monster, seen, elapsed, events);
+        }
+    }
+
+    fn track_monster(
+        &mut self,
+        monster: &Monster,
+        seen: &Observation,
+        elapsed: u32,
+        events: &mut Vec<RunEvent>,
+    ) {
+        let Some(key) = monster.target_key else {
+            return;
+        };
+        let known = self
+            .targets
+            .iter()
+            .position(|target| target.record.target_key == key);
+        let index = match known {
+            Some(index) => index,
+            None if seen.targets.contains(&key) => {
+                events.push(RunEvent::TargetFound {
+                    target_key: key,
+                    id: monster.id,
+                    role_id: monster.role_id,
+                    legendary_id: monster.legendary_id,
+                });
+                self.targets.push(Target::new(key, monster));
+                self.targets.len() - 1
+            }
+            None => return,
+        };
+        let target = &mut self.targets[index];
+        if target.address != monster.address {
+            // Même clé à une autre adresse : le monstre a été rechargé, sauf si l'ancien est là.
+            let old_is_present = seen
+                .monsters
+                .iter()
+                .any(|other| other.address == target.address && other.target_key == Some(key));
+            if old_is_present {
+                return;
+            }
+            target.address = monster.address;
+        }
+        match monster.health.filter(|health| health.is_plausible()) {
+            Some(health) if target.last_health != Some((health.current, health.max)) => {
+                target.last_health = Some((health.current, health.max));
+                events.push(RunEvent::Health {
+                    target_key: key,
+                    current: health.current,
+                    max: health.max,
+                });
+            }
+            Some(_) => {}
+            None => self.record.rejected_health_readings += 1,
+        }
+        target.change(events, |tracker| tracker.update(elapsed, monster));
+    }
+
+    fn to_record(&self, result: RunResult, official_ms: Option<u32>) -> RunRecord {
+        let monsters: Vec<_> = self.targets.iter().map(Target::to_record).collect();
+        // Temps du dernier monstre, seulement si tous ont une fin confirmée.
+        let kill_ms = monsters
+            .iter()
+            .map(|monster| monster.splits.end)
+            .collect::<Option<Vec<_>>>()
+            .and_then(|ends| ends.into_iter().max());
+        RunRecord {
+            result,
+            final_ms: (result == RunResult::Cleared)
+                .then_some(kill_ms.or(official_ms))
+                .flatten(),
+            kill_ms,
+            official_ms,
+            monsters,
+            ..self.record.clone()
+        }
+    }
+}
+
+impl Target {
+    fn new(target_key: i32, monster: &Monster) -> Self {
+        Self {
+            address: monster.address,
+            record: MonsterRecord {
+                target_key,
+                id: monster.id,
+                role_id: monster.role_id,
+                legendary_id: monster.legendary_id,
+                max_health: None,
+                outcome: None,
+                splits: SplitTimes::default(),
+            },
+            tracker: TargetTracker::default(),
+            last_health: None,
+        }
+    }
+
+    /// Modifie le suivi et signale les paliers qui viennent d'apparaître.
+    fn change(&mut self, events: &mut Vec<RunEvent>, action: impl FnOnce(&mut TargetTracker)) {
+        let before = self.tracker.splits();
+        action(&mut self.tracker);
+        let after = self.tracker.splits();
+        for (name, before, after) in [
+            ("75%", before.hp75, after.hp75),
+            ("50%", before.hp50, after.hp50),
+            ("25%", before.hp25, after.hp25),
+            ("End", before.end, after.end),
+        ] {
+            if let Some(time_ms) = after
+                && before != after
+            {
+                events.push(RunEvent::Split {
+                    target_key: self.record.target_key,
+                    name,
+                    time_ms,
+                });
+            }
+        }
+    }
+
+    fn to_record(&self) -> MonsterRecord {
+        MonsterRecord {
+            max_health: self.tracker.max_health(),
+            outcome: self.tracker.outcome(),
+            splits: self.tracker.splits(),
+            ..self.record.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::equipment::tests::sample;
+    use crate::splits::tests::monster;
+
+    const ALIVE: MonsterStatus = MonsterStatus::Alive;
+    const DEAD: MonsterStatus = MonsterStatus::Dead;
+
+    fn seen(state: QuestState, elapsed: u32, monsters: Vec<Monster>) -> Observation {
+        Observation {
+            quest: QuestSnapshot {
+                state,
+                quest_id: Some(76),
+                origin: Some(0),
+                level: Some(4),
+                strength: None,
+                elapsed_ms: Some(elapsed as f32),
+                raw_codes: Some((0, 0)),
+            },
+            targets: vec![7, 8],
+            monsters,
+            weapon: Some(Weapon::GreatSword),
+            players: Some(1),
+            equipment: None,
+        }
+    }
+
+    fn hunting(elapsed: u32, percent: f32) -> Observation {
+        seen(QuestState::InQuest, elapsed, vec![monster(percent, ALIVE)])
+    }
+
+    /// Joue des observations toutes les 20 ms et renvoie les runs terminées.
+    fn play(tracker: &mut RunTracker, steps: &[Observation]) -> Vec<RunRecord> {
+        let mut runs = Vec::new();
+        for (index, step) in steps.iter().enumerate() {
+            for event in tracker.update(step, 1_000 + index as u64 * 20) {
+                if let RunEvent::RunFinished(run) = event {
+                    runs.push(run);
+                }
+            }
+        }
+        runs
+    }
+
+    fn tracker() -> RunTracker {
+        RunTracker::new("1.43.0.0".to_owned())
+    }
+
+    fn full_hunt() -> Vec<Observation> {
+        vec![
+            hunting(100, 100.0),
+            hunting(1_000, 74.0),
+            hunting(1_020, 74.0),
+            hunting(1_900, 50.0),
+            hunting(1_920, 50.0),
+            hunting(2_800, 20.0),
+            hunting(2_820, 20.0),
+            seen(QuestState::Cleared, 3_000, vec![monster(0.0, DEAD)]),
+        ]
+    }
+
+    #[test]
+    fn a_full_hunt_has_four_times() {
+        let runs = play(&mut tracker(), &full_hunt());
+        let [run] = runs.as_slice() else {
+            panic!("une seule run attendue : {runs:?}")
+        };
+        assert_eq!(run.result, RunResult::Cleared);
+        assert_eq!(
+            run.splits(),
+            Some(SplitTimes {
+                hp75: Some(1_000),
+                hp50: Some(1_900),
+                hp25: Some(2_800),
+                end: Some(3_000),
+            })
+        );
+        assert_eq!(run.final_ms, Some(3_000));
+        assert_eq!(run.official_ms, Some(3_000));
+        assert_eq!(run.monsters[0].max_health, Some(1_000.0));
+        assert_eq!(run.weapon, Some(Weapon::GreatSword));
+        assert_eq!(run.players, Some(1));
+        assert!(run.seen_from_start);
+    }
+
+    #[test]
+    fn investigations_are_compared_by_difficulty() {
+        let mut pb = play(&mut tracker(), &full_hunt()).remove(0);
+        pb.quest_origin = Some(INVESTIGATION);
+        pb.quest_level = Some(6);
+        pb.quest_strength = Some(5);
+
+        let mut same = pb.clone();
+        same.quest_id += 1;
+        assert!(best_run(std::slice::from_ref(&pb), &same).is_some());
+
+        for (level, strength) in [
+            (Some(5), Some(5)),
+            (None, Some(5)),
+            (Some(6), Some(4)),
+            (Some(6), None),
+        ] {
+            let other = RunRecord {
+                quest_level: level,
+                quest_strength: strength,
+                ..pb.clone()
+            };
+            assert_eq!(best_run(std::slice::from_ref(&pb), &other), None);
+        }
+
+        let mut other = pb.clone();
+        other.monsters[0].legendary_id += 1;
+        assert_eq!(best_run(std::slice::from_ref(&pb), &other), None);
+    }
+
+    #[test]
+    fn the_end_screen_does_not_count() {
+        let mut steps = full_hunt();
+        let end = steps.len() - 1;
+        steps[end] = seen(QuestState::InQuest, 3_000, vec![monster(0.0, DEAD)]);
+        steps.push(seen(QuestState::Cleared, 23_000, vec![monster(0.0, DEAD)]));
+        let runs = play(&mut tracker(), &steps);
+        assert_eq!(runs[0].kill_ms, Some(3_000));
+        assert_eq!(runs[0].final_ms, Some(3_000));
+        assert_eq!(runs[0].official_ms, Some(23_000));
+    }
+
+    #[test]
+    fn a_result_screen_that_stays_open_saves_only_one_run() {
+        let mut steps = full_hunt();
+        steps.push(steps[steps.len() - 1].clone());
+        steps.push(steps[steps.len() - 1].clone());
+        assert_eq!(play(&mut tracker(), &steps).len(), 1);
+    }
+
+    #[test]
+    fn failed_and_abandoned_runs_have_no_final_time() {
+        for (state, result) in [
+            (QuestState::Failed, RunResult::Failed),
+            (QuestState::Abandoned, RunResult::Abandoned),
+            (QuestState::Retrying, RunResult::Retried),
+        ] {
+            let steps = [hunting(100, 100.0), seen(state, 500, vec![])];
+            let runs = play(&mut tracker(), &steps);
+            assert_eq!(runs[0].result, result);
+            assert_eq!(runs[0].final_ms, None);
+            assert_eq!(best_run(&runs, &runs[0]), None);
+        }
+    }
+
+    #[test]
+    fn a_short_loading_does_not_stop_the_run() {
+        let mut steps = full_hunt();
+        let mut loading = seen(QuestState::NotReady, 0, vec![]);
+        loading.quest.quest_id = None;
+        loading.quest.elapsed_ms = None;
+        steps.insert(3, loading.clone());
+        steps.insert(3, seen(QuestState::Invalid, 0, vec![monster(0.0, DEAD)]));
+        let runs = play(&mut tracker(), &steps);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].splits().unwrap().hp50, Some(1_900));
+
+        let mut tracker = tracker();
+        tracker.update(&hunting(100, 100.0), 0);
+        assert!(tracker.update(&loading, 1_000).is_empty());
+        let events = tracker.update(&loading, 4_000);
+        assert!(matches!(
+            &events[..],
+            [RunEvent::RunFinished(run)] if run.result == RunResult::Interrupted
+        ));
+    }
+
+    #[test]
+    fn closing_the_game_saves_an_interrupted_run() {
+        let mut tracker = tracker();
+        assert!(tracker.interrupt().is_empty());
+        tracker.update(&hunting(100, 100.0), 0);
+        assert_eq!(tracker.interrupt().len(), 1);
+        assert_eq!(tracker.current(), None);
+    }
+
+    #[test]
+    fn a_new_quest_without_a_result_starts_a_new_run() {
+        let steps = [hunting(60_000, 40.0), hunting(100, 100.0)];
+        let mut tracker = tracker();
+        let runs = play(&mut tracker, &steps);
+        assert_eq!(runs[0].result, RunResult::Interrupted);
+        assert!(!runs[0].seen_from_start);
+        assert!(tracker.current().unwrap().seen_from_start);
+    }
+
+    #[test]
+    fn changing_weapon_keeps_the_starting_one() {
+        let mut steps = full_hunt();
+        steps[3].weapon = Some(Weapon::Bow);
+        steps[4].weapon = None;
+        let run = &play(&mut tracker(), &steps)[0];
+        assert_eq!(run.weapon, Some(Weapon::GreatSword));
+        assert_eq!(run.weapons_used, [Weapon::GreatSword, Weapon::Bow]);
+    }
+
+    #[test]
+    fn the_starting_equipment_is_saved() {
+        let mut changed = sample();
+        changed.0[1].jewels[0] = None;
+        let mut steps = full_hunt();
+        for step in &mut steps {
+            step.weapon = Some(Weapon::DualBlades);
+            step.equipment = Some(sample());
+        }
+        steps[4].equipment = Some(changed);
+        let run = &play(&mut tracker(), &steps)[0];
+        assert_eq!(run.equipment, Some(sample()));
+
+        // L'arme en main n'est pas dans cet équipement : il n'est pas enregistré.
+        for step in &mut steps {
+            step.weapon = Some(Weapon::Hammer);
+        }
+        assert_eq!(play(&mut tracker(), &steps)[0].equipment, None);
+    }
+
+    #[test]
+    fn several_monsters_keep_their_own_splits() {
+        let second = |percent, status| Monster {
+            address: 2,
+            id: 3,
+            target_key: Some(8),
+            ..monster(percent, status)
+        };
+        let steps = [
+            seen(
+                QuestState::InQuest,
+                100,
+                vec![monster(100.0, ALIVE), second(100.0, ALIVE)],
+            ),
+            seen(
+                QuestState::InQuest,
+                500,
+                vec![monster(0.0, DEAD), second(100.0, ALIVE)],
+            ),
+            seen(
+                QuestState::InQuest,
+                520,
+                vec![monster(0.0, DEAD), second(100.0, ALIVE)],
+            ),
+            // Le premier monstre a disparu quand le second meurt.
+            seen(QuestState::Cleared, 900, vec![second(0.0, DEAD)]),
+        ];
+        let run = &play(&mut tracker(), &steps)[0];
+        assert_eq!(run.splits(), None);
+        assert_eq!(run.monsters[0].splits.end, Some(500));
+        assert_eq!(run.monsters[1].splits.end, Some(900));
+        assert_eq!(run.final_ms, Some(900));
+    }
+
+    #[test]
+    fn other_monsters_on_the_map_are_ignored() {
+        let mut wild = monster(10.0, DEAD);
+        wild.address = 3;
+        wild.target_key = Some(99);
+        let mut steps = full_hunt();
+        for step in &mut steps {
+            step.monsters.insert(0, wild);
+        }
+        let run = &play(&mut tracker(), &steps)[0];
+        assert_eq!(run.monsters.len(), 1);
+        assert_eq!(run.final_ms, Some(3_000));
+    }
+
+    #[test]
+    fn a_reloaded_monster_keeps_its_splits() {
+        let mut steps = full_hunt();
+        for step in &mut steps[4..] {
+            step.monsters[0].address = 0xBEEF;
+        }
+        let run = &play(&mut tracker(), &steps)[0];
+        assert_eq!(run.monsters.len(), 1);
+        assert_eq!(run.splits().unwrap().hp50, Some(1_900));
+    }
+
+    fn run_with(final_ms: u32, hp75: u32) -> RunRecord {
+        let mut run = play(&mut tracker(), &full_hunt()).remove(0);
+        run.final_ms = Some(final_ms);
+        run.monsters[0].splits.hp75 = Some(hp75);
+        run
+    }
+
+    #[test]
+    fn the_pb_is_the_best_final_time_not_the_best_splits() {
+        let runs = [
+            run_with(3_000, 500),
+            run_with(2_500, 900),
+            run_with(2_800, 100),
+        ];
+        let best = best_run(&runs, &runs[0]).unwrap();
+        assert_eq!(best.final_ms, Some(2_500));
+        assert_eq!(best.splits().unwrap().hp75, Some(900));
+    }
+
+    #[test]
+    fn only_comparable_successful_runs_count() {
+        let like = run_with(3_000, 500);
+        let changes: [fn(&mut RunRecord); 9] = [
+            |run| run.quest_id = 77,
+            |run| run.monsters[0].id = 20,
+            |run| run.monsters[0].role_id = 3,
+            |run| run.monsters[0].legendary_id = 1,
+            |run| run.weapon = Some(Weapon::Bow),
+            |run| run.weapon = None,
+            |run| run.players = Some(2),
+            |run| run.result = RunResult::Failed,
+            |run| run.monsters.clear(),
+        ];
+        for (index, change) in changes.iter().enumerate() {
+            let mut other = run_with(1, 1);
+            change(&mut other);
+            assert_eq!(best_run(&[other], &like), None, "changement {index}");
+        }
+        assert!(best_run(&[run_with(1, 1)], &like).is_some());
+    }
+}

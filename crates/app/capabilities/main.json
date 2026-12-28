@@ -1,0 +1,14 @@
+{
+  "identifier": "main-window",
+  "description": "La barre du haut de la fenêtre principale : déplacer, réduire, agrandir, fermer.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

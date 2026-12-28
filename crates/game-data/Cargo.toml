@@ -1,0 +1,11 @@
+[package]
+name = "game-data"
+description = "Zek Speedrun Companion: English names and skill effects"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-reader = { path = "../game-reader" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

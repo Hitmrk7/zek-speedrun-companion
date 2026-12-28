@@ -1,0 +1,56 @@
+# Base de données en anglais (phase 2)
+
+## Source
+
+- https://github.com/LartTyler/mhdb-wilds-data, commit `c15e8c5488a17b4bcd2c6d5efaacbce68303f8d0` du 18 décembre 2026, licence GPL-3.0.
+- Le programme du jeu installé (1.43.0.0) date du 4 décembre 2026 : la base est plus récente. Elle n'indique pas de numéro de version du jeu, donc la correspondance exacte est **supposée**.
+
+## Contenu de `data/database/`
+
+| Fichier | Entrées | Contenu |
+| --- | --- | --- |
+| `skills.json` | 179 | effet de chaque niveau, bonus de set et de groupe compris |
+| `monsters.json` | 55 | dont 34 grands monstres, PV de base, variantes |
+| `quests.json` | 216 | type, étoiles, objectif, monstres |
+| `weapons.json` | 1188 | les 14 types |
+| `armors.json` | 194 séries | 714 pièces |
+| `charms.json` | 64 | dont 4 charms aléatoires |
+| `jewels.json` | 361 | niveau, skills |
+| `artian_skills.json` | 294 | bonus de set et de groupe des armes Artian |
+
+Pour la refaire après un patch : `cargo run -p build-database -- <dossier output/merged> <enumsmhwilds.json> <enums_mappings_mhwilds.json>`. L'outil s'arrête si un nom anglais manque ou si une pièce renvoie à un skill inconnu.
+
+## Vérifié
+
+- Aucun nom ni effet anglais manquant, aucun renvoi vers un skill ou un monstre inconnu.
+- Les 18 noms de l'équipement vu le 28 décembre 2026 y sont : 2 armes, 5 armures, 10 jewels, 1 charm. Ajarakan, Doshaguma, Gypceros et « Scorching Simian » aussi.
+
+## Lien avec les numéros lus en mémoire
+
+Le jeu donne de petits numéros (jewel 126), la base utilise de longs identifiants. Le champ `number` de chaque entrée contient le numéro du jeu.
+
+- Source : `assets/mhwilds/enumsmhwilds.json` de https://github.com/kvasszn/ree-save-editor (GPL-3.0), commit `5ed1743172901a35103ccd91db22db23a7344486`. Le fichier n'est pas dans ce dépôt.
+- **Testé** : les 18 noms des captures du 28 décembre 2026 sont tous retrouvés à partir des numéros. Quêtes 76 et 93, Ajarakan, Gypceros et Tempered Doshaguma aussi.
+- Armes, armures, charms, jewels, skills et monstres : **aucun numéro manquant**.
+- La table date d'avril 2026, mais elle couvre toute la base du 18 décembre 2026.
+
+## Skills actifs
+
+`cargo run -p read-test -- --equipment` affiche l'équipement et le total des skills. Le total est **calculé**, pas lu dans le jeu : arme en main, armure, charm et leurs jewels. La seconde arme n'est pas comptée.
+
+- **Testé** sur un équipement : les 14 skills, les 4 bonus de set et les 2 bonus de groupe sont identiques à l'écran « Active Skills » du jeu (captures du 28 décembre 2026).
+- Seuils vus sur cet écran : 2 et 4 pièces pour un set, 3 pour un groupe. **Supposé** pareil pour tous les autres.
+- Bonus d'une arme Artian : code à trois chiffres réparti dans le bonus de fabrication (21081011 donne 281, soit Gogmapocalypse et Lord's Fury). Vérifié en jeu sur une seule arme.
+
+## Ce qui manque
+
+- 97 quêtes sur 216 n'ont pas de numéro du jeu dans la table : elles s'affichent « unknown » avec leur numéro.
+- Le nom des cinq renforcements d'une arme Artian. Ils sont lus et enregistrés sous forme de numéros.
+- Les missions d'histoire sans niveau ni objectif (99 missions n'ont pas de niveau).
+- Les textes japonais, français, etc. ont été retirés volontairement.
+
+## Droits, à revoir avant tout partage
+
+- La base vient d'un projet sous **GPL-3.0**. Partager le logiciel avec ces données peut obliger à respecter cette licence.
+- Les noms, textes et images du jeu appartiennent à **Capcom**.
+- Usage personnel pour l'instant : rien n'est publié.

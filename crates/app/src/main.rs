@@ -1,0 +1,307 @@
+//! Zek Speedrun Companion : liste des runs, fiche de run et overlay.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod overlay;
+mod recorder;
+#[cfg(debug_assertions)]
+mod simulation;
+mod store;
+#[cfg(test)]
+mod tests;
+mod update;
+mod view;
+mod window;
+
+use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use game_data::Database;
+use game_reader::{Journal, RecorderLock, SavedRun};
+use recorder::{Recorder, Status};
+use store::{NOTES, Notes, SETTINGS, Settings};
+use tauri::http::{Response, StatusCode};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use view::{RunDetails, RunRow};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, MB_ICONERROR, MessageBoxW, SetForegroundWindow,
+};
+
+pub struct App {
+    database: Database,
+    /// Triées par date.
+    runs: Mutex<Vec<SavedRun>>,
+    /// `None` si le fichier des notes est illisible : on ne l'écrase pas.
+    notes: Mutex<Option<Notes>>,
+    settings: Mutex<Settings>,
+    status: Mutex<Status>,
+    folder: PathBuf,
+    icons: PathBuf,
+    overlay_active: AtomicBool,
+    moving: AtomicBool,
+}
+
+/// Un verrou « empoisonné » par un plantage ailleurs garde des données utilisables.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[tauri::command]
+fn list_runs(app: State<App>) -> Vec<RunRow> {
+    let runs = lock(&app.runs);
+    let notes = lock(&app.notes);
+    (0..runs.len())
+        .map(|index| {
+            let has_note = notes
+                .as_ref()
+                .is_some_and(|notes| notes.contains_key(&runs[index].id));
+            view::row(&app.database, &runs, index, has_note)
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn run_details(app: State<App>, id: &str) -> Result<RunDetails, String> {
+    let runs = lock(&app.runs);
+    let index = runs
+        .iter()
+        .position(|saved| saved.id == id)
+        .ok_or("This run no longer exists.")?;
+    let note = lock(&app.notes)
+        .as_ref()
+        .and_then(|notes| notes.get(id).cloned())
+        .unwrap_or_default();
+    Ok(view::details(&app.database, &runs, index, note))
+}
+
+#[tauri::command]
+fn save_note(app: State<App>, id: String, text: String) -> Result<(), String> {
+    let mut notes = lock(&app.notes);
+    let notes = notes
+        .as_mut()
+        .ok_or("The notes file is damaged, nothing was changed.")?;
+    let mut changed = notes.clone();
+    if text.trim().is_empty() {
+        changed.remove(&id);
+    } else {
+        changed.insert(id, text);
+    }
+    store::save(&app.folder.join(NOTES), &changed).map_err(|error| error.to_string())?;
+    *notes = changed;
+    Ok(())
+}
+
+#[tauri::command]
+fn current_status(app: State<App>) -> Status {
+    lock(&app.status).clone()
+}
+
+#[tauri::command]
+fn current_settings(app: State<App>) -> Settings {
+    lock(&app.settings).clone()
+}
+
+fn publish_settings(handle: &AppHandle, app: &App) -> Result<(), String> {
+    window::apply(handle).map_err(|error| error.to_string())?;
+    let settings = lock(&app.settings).clone();
+    let _ = handle.emit("settings", &settings);
+    store::save(&app.folder.join(SETTINGS), &settings).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn change_settings(
+    handle: AppHandle,
+    app: State<App>,
+    overlay: bool,
+    compact: bool,
+    scale: f64,
+) -> Result<(), String> {
+    {
+        let mut settings = lock(&app.settings);
+        *settings = Settings {
+            overlay,
+            compact,
+            scale,
+            position: settings.position,
+        }
+        .clamped();
+    }
+    publish_settings(&handle, &app)
+}
+
+#[tauri::command]
+fn reset_overlay_position(handle: AppHandle, app: State<App>) -> Result<(), String> {
+    app.moving.store(false, Ordering::Relaxed);
+    lock(&app.settings).position = None;
+    let _ = handle.emit("moving", false);
+    publish_settings(&handle, &app)
+}
+
+/// Pendant le déplacement, l'overlay s'affiche avec un exemple et accepte la souris.
+#[tauri::command]
+fn move_overlay(handle: AppHandle, app: State<App>, moving: bool) -> Result<(), String> {
+    app.moving.store(moving, Ordering::Relaxed);
+    let _ = handle.emit("moving", moving);
+    publish_settings(&handle, &app)
+}
+
+#[tauri::command]
+fn drag_overlay(app: State<App>, window: WebviewWindow) -> Result<(), String> {
+    if !app.moving.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    window.start_dragging().map_err(|error| error.to_string())
+}
+
+/// Sert une icône de `data/icons/`. Seuls des noms simples sont acceptés.
+fn icon(folder: &Path, path: &str) -> Response<Vec<u8>> {
+    let name = path.trim_start_matches('/');
+    let is_simple = name
+        .chars()
+        .all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
+    let image = is_simple
+        .then(|| std::fs::read(folder.join(format!("{name}.png"))).ok())
+        .flatten();
+    let mut response = Response::new(Vec::new());
+    match image {
+        Some(image) => *response.body_mut() = image,
+        None => *response.status_mut() = StatusCode::NOT_FOUND,
+    }
+    let headers = response.headers_mut();
+    headers.insert(
+        "Content-Type",
+        tauri::http::HeaderValue::from_static("image/png"),
+    );
+    headers.insert(
+        "Cache-Control",
+        tauri::http::HeaderValue::from_static("max-age=86400"),
+    );
+    response
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// Sans console, une erreur au démarrage serait invisible.
+fn fail(text: &str) -> ! {
+    let (text, title) = (wide(text), wide(window::TITLE));
+    // SAFETY: les deux textes finissent par un zéro et vivent pendant l'appel.
+    unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR) };
+    std::process::exit(1);
+}
+
+/// Programme déjà ouvert : on montre sa fenêtre au lieu d'en ouvrir une seconde.
+fn show_existing_window() {
+    // Avec la classe : l'explorateur ouvert sur le dossier du projet a presque le même titre.
+    let (class, title) = (wide("Tauri Window"), wide(window::TITLE));
+    // SAFETY: les deux textes finissent par un zéro ; un handle nul est sans effet.
+    unsafe { SetForegroundWindow(FindWindowW(class.as_ptr(), title.as_ptr())) };
+}
+
+fn main() {
+    let Some(_lock) = RecorderLock::acquire() else {
+        show_existing_window();
+        return;
+    };
+    tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .register_uri_scheme_protocol("icon", |context, request| {
+            let state = context.app_handle().state::<App>();
+            icon(&state.icons, request.uri().path())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_runs,
+            run_details,
+            save_note,
+            current_status,
+            current_settings,
+            change_settings,
+            reset_overlay_position,
+            move_overlay,
+            drag_overlay,
+            update::current_version,
+            update::check_update,
+            update::install_update,
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let (folder, icons) = folders(&handle)?;
+            let (state, journal) = load(folder, icons);
+            app.manage(state);
+            if let Err(error) = window::create(&handle) {
+                fail(&format!("The window could not be opened.\n\n{error}"));
+            }
+            let recorder = Recorder::new(handle, journal);
+            std::thread::spawn(move || {
+                #[cfg(debug_assertions)]
+                if std::env::var_os("ZEK_SIMULATE").is_some() {
+                    return simulation::run(recorder);
+                }
+                recorder.run();
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .unwrap_or_else(|error| fail(&error.to_string()));
+}
+
+/// Dossier des runs et dossier des icônes. Installé : les données de l'utilisateur sont à part du
+/// programme, une mise à jour ne les touche pas.
+#[cfg(not(debug_assertions))]
+fn folders(handle: &AppHandle) -> tauri::Result<(PathBuf, PathBuf)> {
+    let paths = handle.path();
+    Ok((
+        paths.app_data_dir()?.join("logs"),
+        paths.resource_dir()?.join("icons"),
+    ))
+}
+
+/// Version d'essai : tout est dans le dossier du projet, sauf si `ZEK_LOGS` donne un autre dossier.
+#[cfg(debug_assertions)]
+fn folders(_: &AppHandle) -> tauri::Result<(PathBuf, PathBuf)> {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let logs = std::env::var_os("ZEK_LOGS").map_or_else(|| project.join("logs"), PathBuf::from);
+    Ok((logs, project.join("data/icons")))
+}
+
+fn load(folder: PathBuf, icons: PathBuf) -> (App, Journal) {
+    let journal = Journal::new(folder.clone());
+    let mut errors = Vec::new();
+    let runs = match journal.load_runs() {
+        Ok((runs, 0)) => runs,
+        Ok((runs, unreadable)) => {
+            errors.push(format!("{unreadable} run file(s) could not be read."));
+            runs
+        }
+        Err(error) => {
+            errors.push(format!("The runs could not be read: {error}"));
+            Vec::new()
+        }
+    };
+    let notes = match store::load(&folder.join(NOTES)) {
+        Ok(notes) => Some(notes),
+        Err(error) => {
+            errors.push(format!("The notes could not be read: {error}"));
+            None
+        }
+    };
+    let settings: Settings = store::load(&folder.join(SETTINGS)).unwrap_or_default();
+    let app = App {
+        database: Database::load().expect("base de données intégrée au programme"),
+        runs: Mutex::new(runs),
+        notes: Mutex::new(notes),
+        settings: Mutex::new(settings.clamped()),
+        status: Mutex::new(Status {
+            error: (!errors.is_empty()).then(|| errors.join(" ")),
+            ..Status::default()
+        }),
+        folder,
+        icons,
+        overlay_active: AtomicBool::new(false),
+        moving: AtomicBool::new(false),
+    };
+    (app, journal)
+}

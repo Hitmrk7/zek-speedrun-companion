@@ -1,0 +1,35 @@
+# Zek Speedrun Companion
+
+Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'interface est en anglais.
+
+- **Overlay** : temps à 75 %, 50 %, 25 % et à la fin, comparés au record, avec l'avance ou le retard en direct.
+- **Journal** : toutes les runs, filtrées par monstre, quête, arme, nombre de joueurs et résultat.
+- **Fiche de run** : temps, équipement, jewels et skills, comparés à une autre run.
+
+## Installer
+
+1. Télécharge `Zek-Speedrun-Companion-…-setup.exe` dans la [dernière version](https://github.com/Hitmrk7/zek-speedrun-companion/releases/latest).
+2. Lance-le. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'a pas de certificat payant : « Informations complémentaires », puis « Exécuter quand même ».
+3. Mets le jeu en fenêtré sans bordure pour voir l'overlay.
+
+Le logiciel cherche les mises à jour à l'ouverture et demande avant d'installer. On peut aussi le faire dans « Options ».
+
+## Ce que fait le logiciel, et ce qu'il ne fait pas
+
+- Il **lit** la mémoire du jeu, avec les droits minimaux de lecture. Il n'écrit rien, n'injecte rien et ne modifie aucun fichier du jeu.
+- Il lit les PV des monstres, que le jeu garde chiffrés, comme le fait HunterPie.
+- Il ne lit pas les données des autres joueurs, à part leur nombre.
+- Il ne se connecte qu'à GitHub, pour les mises à jour. Les runs restent sur le PC.
+- Il ne marche qu'avec les versions du jeu qu'il connaît. Après une mise à jour du jeu, il faut attendre une nouvelle version du logiciel.
+
+Un outil qui lit la mémoire d'un jeu n'est pas approuvé par Capcom. Chacun l'utilise à ses propres risques.
+
+## Fabriquer
+
+Voir [docs/logiciel.md](docs/logiciel.md).
+
+## Licence
+
+Le code est sous [GPL-3.0](LICENSE). Les projets utilisés sont dans [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Projet de fan, sans lien avec Capcom. Monster Hunter Wilds et ses images appartiennent à Capcom et ne sont pas couverts par la licence du code.

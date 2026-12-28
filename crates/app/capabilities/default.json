@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Les deux fenêtres écoutent les événements du programme.",
+  "windows": ["main", "overlay"],
+  "permissions": ["core:event:default"]
+}

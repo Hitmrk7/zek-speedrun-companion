@@ -1,0 +1,15 @@
+/target/
+/logs/
+
+# Images et fichiers extraits du jeu (Capcom) : usage perso uniquement
+/data/icons/
+/data/extracted/
+/docs/apercu-icones.html
+
+# Programme fabriqué et fichiers générés
+/*.exe
+/crates/app/gen/
+
+# Outils de fabrication
+node_modules/
+/dist/

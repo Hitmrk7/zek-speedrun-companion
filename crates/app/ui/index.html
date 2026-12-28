@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zek Speedrun Companion</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<iframe id="intro" src="intro.html?preview=0" title="Zek Speedrun Companion"></iframe>
+<aside class="side">
+  <img class="logo" src="logo.svg" alt="Zek Speedrun Companion" draggable="false" data-tauri-drag-region>
+  <nav id="library" class="library" aria-label="Runs by monster or quest"></nav>
+  <footer class="side-foot">
+    <p id="status" class="status" role="status"></p>
+    <div class="side-buttons">
+      <button id="overlay-button" type="button" class="button" aria-expanded="false" aria-controls="overlay-panel">Overlay</button>
+      <button id="options-button" type="button" class="button" aria-expanded="false" aria-controls="options-panel">Options</button>
+    </div>
+  </footer>
+</aside>
+<div class="content">
+  <div class="strip" data-tauri-drag-region>
+    <button id="back" type="button" class="back" title="Back (Esc)" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg>Back
+    </button>
+    <div class="window-buttons">
+      <button id="minimize" type="button" aria-label="Minimize"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+      <button id="maximize" type="button" aria-label="Maximize or restore"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5h9v9h-9z"/></svg></button>
+      <button id="close" type="button" class="close" aria-label="Close"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.500 1.5l-9 9"/></svg></button>
+    </div>
+  </div>
+  <p id="error" class="error" role="alert" hidden></p>
+  <main id="page" tabindex="-1"></main>
+</div>
+<div id="overlay-panel" class="panel" hidden>
+  <h2>Overlay</h2>
+  <label class="check"><input id="set-overlay" type="checkbox"> Show during quests</label>
+  <label class="check"><input id="set-compact" type="checkbox"> Compact, timer only</label>
+  <label class="range">Size <input id="set-scale" type="range" min="0.6" max="1.4" step="0.05"><output id="scale-value"></output></label>
+  <div class="panel-buttons">
+    <button id="move" type="button" class="button">Move overlay</button>
+    <button id="reset" type="button" class="button">Reset position</button>
+  </div>
+  <p id="move-help" hidden>Drag the overlay where you want it, then click Done.</p>
+</div>
+<div id="options-panel" class="panel" hidden>
+  <h2>Updates</h2>
+  <p>Version <span id="version"></span></p>
+  <button id="check-update" type="button" class="button">Check for updates</button>
+  <button id="install-update" type="button" class="button primary" hidden></button>
+  <p id="update-status" role="status"></p>
+</div>
+<dialog id="update-dialog" aria-labelledby="update-title">
+  <h2 id="update-title">Update available</h2>
+  <p id="update-text"></p>
+  <div class="panel-buttons">
+    <button id="update-yes" type="button" class="button primary">Install</button>
+    <button id="update-no" type="button" class="button">Not now</button>
+  </div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "zek-release-tools",
+  "private": true,
+  "description": "Outils pour fabriquer l'installateur",
+  "devDependencies": { "@tauri-apps/cli": "2.13.1" }
+}

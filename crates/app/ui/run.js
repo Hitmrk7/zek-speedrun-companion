@@ -1,0 +1,255 @@
+import { DASH, SPLITS, diff, h, icon, time } from './format.js';
+import { playersText } from './list.js';
+
+const SEGMENTS = ['100 to 75%', '75 to 50%', '50 to 25%', '25 to 0%'];
+const tone = (ms) => (ms == null ? '' : ms <= 0 ? 'ahead' : 'behind');
+const subtract = (a, b) => (a == null || b == null ? null : a - b);
+
+function runLabel(other) {
+  const kind = other.pb === 'current' ? 'PB' : other.pb === 'beaten' ? 'old PB' : other.result === 'Cleared' ? null : other.result.toLowerCase();
+  return `Run ${other.number}${kind ? ` (${kind})` : ''}`;
+}
+
+function result(run, other) {
+  const gap = subtract(run.final_ms, other?.final_ms);
+  if (run.result !== 'Cleared') return [run.result, 'behind', 'Not counted for PBs', ''];
+  if (run.pb === 'current') {
+    if (gap == null) return ['PB', 'gold', 'Only cleared run', ''];
+    return other.number < run.number
+      ? ['New PB', 'gold', `${diff(gap)} vs. old PB`, '']
+      : ['PB', 'gold', `${diff(gap)} vs. next best`, ''];
+  }
+  const label = run.pb === 'beaten' ? 'Old PB' : 'Cleared';
+  return [label, '', gap == null ? 'Not comparable' : `${diff(gap)} vs. PB`, tone(gap)];
+}
+
+function header(run, best, details) {
+  const [label, color, detail, detailColor] = result(run, best);
+  const shown = time(run.final_ms ?? run.official_ms);
+  const [whole, tenth] = shown.split('.');
+  const health = run.monsters.map((monster) => monster.max_health).filter((value) => value != null)
+    .map((value) => `${Math.round(value).toLocaleString('en-US')} HP`).join(' + ');
+  const date = new Date(run.started_at_ms).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  const kind = [
+    run.quest_kind !== run.quest && run.quest_kind,
+    run.stars && `★${run.stars}`,
+    run.strength && `Strength ${run.strength}`,
+  ].filter(Boolean).join(', ');
+  const order = run.number == null ? 'Not comparable with other runs' : `Run ${run.number} of ${run.attempts}`;
+  return h('header', { class: 'hero run-head' },
+    h('div', { class: 'run-title' },
+      h('div', { class: 'portraits' }, (run.monsters.length ? run.monsters : [{}]).map((monster) => icon(monster.icon, 'portrait'))),
+      h('div', {},
+        h('h1', {}, run.monsters.map((monster) => monster.name).join(', ') || 'No target seen'),
+        h('p', { class: 'quest' }, run.quest),
+        kind && h('p', { class: 'muted' }, kind),
+        h('p', { class: 'muted' }, `${run.weapon ?? 'Unknown weapon'}, ${playersText(run.players)}`))),
+    h('div', { class: 'run-time' },
+      h('div', { class: `big ${run.final_ms == null ? 'muted' : color}` }, whole, tenth && h('span', {}, `.${tenth}`)),
+      h('div', { class: 'verdict' }, h('b', { class: color }, label), h('span', { class: detailColor || 'muted' }, detail))),
+    h('dl', { class: 'facts' },
+      h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
+      h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms)))),
+    h('p', { class: 'run-meta' }, [order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
+}
+
+function splitsTable(mine, theirs) {
+  return h('table', { class: 'splits' },
+    h('thead', {}, h('tr', {}, ['HP', 'Compared', 'Diff', 'This run'].map((label) => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, SPLITS.map(([label, key]) => {
+      const gap = subtract(mine[key], theirs?.[key]);
+      return h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'muted' }, time(theirs?.[key])),
+        h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[key])));
+    })));
+}
+
+function segmentBars(mine, theirs) {
+  const lengths = (splits) => {
+    const times = [0, ...SPLITS.map(([, key]) => splits[key])];
+    return SEGMENTS.map((_, index) => subtract(times[index + 1], times[index]));
+  };
+  const [a, b] = [lengths(mine), lengths(theirs)];
+  const gaps = a.map((value, index) => subtract(value, b[index]));
+  // Same scale for the four bars: 16 seconds, or more if a gap is bigger.
+  const scale = Math.max(16000, ...gaps.map((gap) => Math.abs(gap ?? 0)));
+  return h('div', { class: 'segments' }, gaps.map((gap, index) => {
+    const width = Math.abs(gap ?? 0) / scale * 50;
+    return h('div', { class: 'segment' }, h('span', {}, SEGMENTS[index]),
+      h('div', { class: 'bar' },
+        h('div', { class: `fill ${tone(gap)}`, style: `left:${gap < 0 ? 50 - width : 50}%;width:${width}%` }),
+        h('div', { class: 'middle' })),
+      h('span', { class: `strong right ${tone(gap)}` }, gap == null ? DASH : diff(gap)));
+  }));
+}
+
+const skillText = (skill) => `${skill.name} +${skill.level}`;
+
+/** What the other run had in this slot and this one does not. */
+function changes(piece, others) {
+  const other = others?.find((entry) => entry.slot === piece.slot);
+  if (!others) return null;
+  if (!other) return 'empty slot';
+  const left = piece.jewels.map((jewel) => jewel.name);
+  const removed = other.jewels.map((jewel) => jewel.name).filter((name) => {
+    const index = left.indexOf(name);
+    if (index < 0) return true;
+    left.splice(index, 1);
+    return false;
+  });
+  const was = [other.name !== piece.name && other.name, ...removed].filter(Boolean);
+  // Random charms and Artian weapons can share a name with different skills.
+  const skills = (entry) => entry.skills.map(skillText).join(', ');
+  if (other.name === piece.name && skills(other) !== skills(piece)) was.push(skills(other) || 'no skills');
+  if (was.length) return was.join(', ');
+  return left.length ? 'empty jewel slot' : null;
+}
+
+const effects = (skills) => skills.map((skill) => h('div', { class: 'tip-skill' },
+  h('div', { class: 'skill' }, skill.effect ? skillText(skill) : skill.name), skill.effect && h('div', { class: 'small effect' }, skill.effect)));
+
+/** Shows what an item does while the mouse or the keyboard focus is on it. */
+function withTip(element, tip, title, skills) {
+  const show = () => {
+    tip.replaceChildren(h('div', { class: 'strong' }, title), ...(skills.length ? effects(skills) : [h('div', { class: 'small muted' }, 'No skills')]));
+    tip.hidden = false;
+    const [box, size] = [element.getBoundingClientRect(), tip.getBoundingClientRect()];
+    const below = box.bottom + 8 + size.height <= window.innerHeight;
+    tip.style.left = `${Math.max(8, Math.min(box.left, document.documentElement.clientWidth - size.width - 8))}px`;
+    tip.style.top = `${below ? box.bottom + 8 : Math.max(8, box.top - size.height - 8)}px`;
+  };
+  const hide = () => { tip.hidden = true; };
+  element.tabIndex = 0;
+  element.setAttribute('aria-describedby', tip.id);
+  for (const name of ['mouseenter', 'focus']) element.addEventListener(name, show);
+  for (const name of ['mouseleave', 'blur']) element.addEventListener(name, hide);
+  return element;
+}
+
+function pieceRow(piece, others, tip) {
+  const was = changes(piece, others);
+  const title = piece.slot.startsWith('Weapon') ? `${piece.name}, ${piece.label}` : piece.name;
+  return h('li', { class: was ? 'piece changed' : 'piece' },
+    withTip(h('div', { class: 'piece-name' }, icon(piece.icon, 'piece-icon'), h('span', {}, piece.name)), tip, title, piece.skills),
+    h('div', { class: 'jewels' }, piece.jewels.map((jewel) =>
+      withTip(h('div', { class: 'jewel' }, icon(jewel.icon, 'jewel-icon'), h('span', {}, jewel.name)), tip, jewel.name, jewel.skills))),
+    was && h('div', { class: 'was' }, `Was: ${was}`));
+}
+
+function skillsList(skills, others) {
+  const before = new Map(others?.map((skill) => [skill.name, skill]));
+  const gap = (skill) => (others ? skill.level - (before.get(skill.name)?.level ?? 0) : 0);
+  const change = (value) => value !== 0 && h('span', { class: 'gold change' }, value > 0 ? `+${value}` : `−${-value}`);
+  const names = new Set(skills.map((skill) => skill.name));
+  const lost = (others ?? []).filter((skill) => !names.has(skill.name) && skill.level > 0);
+  const isBonus = (skill) => skill.pieces != null;
+  const line = (skill) => h('div', { class: skill.level === 0 ? 'active-skill inactive' : 'active-skill' },
+    h('span', { class: 'strong' }, skill.name, change(gap(skill))),
+    isBonus(skill)
+      ? h('span', { class: 'small muted' }, `${skill.pieces} piece${skill.pieces > 1 ? 's' : ''}`)
+      : h('span', { class: 'pips', role: 'img', 'aria-label': `Level ${skill.level} of ${skill.max_level}` },
+        Array.from({ length: skill.max_level }, (_, index) => h('span', { class: index < skill.level ? 'on' : null }))),
+    h('span', { class: 'small effect' }, skill.level === 0 ? 'Not active' : [skill.rank_name, skill.effect].filter(Boolean).join(': ')));
+  const bonuses = skills.filter(isBonus);
+  return [
+    skills.filter((skill) => !isBonus(skill)).map(line),
+    lost.map((skill) => h('div', { class: 'active-skill inactive' }, h('span', { class: 'strong' }, skill.name, change(-skill.level)), h('span', { class: 'small muted' }, 'Removed'))),
+    bonuses.length > 0 && [h('h3', {}, 'Set and group bonuses'), bonuses.map(line)],
+  ];
+}
+
+export function runPage(details, { load, saveNote }) {
+  const { run, comparisons } = details;
+  const best = comparisons.find((other) => other.id === details.compare_to);
+  let compared = best ?? comparisons.at(-1);
+  let showChanges = false;
+  let otherDetails = null;
+
+  const splits = h('div');
+  const skills = h('div');
+  const tip = h('div', { class: 'tip', id: 'item-tip', role: 'tooltip', hidden: true });
+  const segments = h('div');
+  const segmentsBlock = h('details', { class: 'more' }, h('summary', {}, 'Time gained or lost per segment'), segments);
+  const equipment = h('ul', { class: 'pieces' });
+  const button = h('button', { type: 'button', class: 'button', onclick: () => { showChanges = !showChanges; draw(); } });
+  const select = h('select', { 'aria-label': 'Compare to', onchange: () => {
+    compared = comparisons.find((other) => other.id === select.value);
+    otherDetails = null;
+    update();
+  } }, [...comparisons].reverse().map((other) => h('option', { value: other.id, selected: other === compared }, runLabel(other))));
+
+  function draw() {
+    const known = otherDetails?.equipment.length > 0;
+    const active = showChanges && known;
+    splits.replaceChildren(...run.monsters.flatMap((monster, index) => {
+      const theirs = compared?.splits[index];
+      return [
+        run.monsters.length > 1 && h('h3', {}, monster.name),
+        splitsTable(monster.splits, theirs),
+      ].filter(Boolean);
+    }));
+    segmentsBlock.hidden = !compared;
+    segments.replaceChildren(...run.monsters.flatMap((monster, index) => {
+      const theirs = compared?.splits[index];
+      return theirs ? [run.monsters.length > 1 && h('h3', {}, monster.name), segmentBars(monster.splits, theirs)].filter(Boolean) : [];
+    }));
+    tip.hidden = true;
+    equipment.replaceChildren(...details.equipment.map((piece) => pieceRow(piece, active ? otherDetails.equipment : null, tip)));
+    skills.replaceChildren(...(details.equipment.length > 0 ? skillsList(details.skills, active ? otherDetails.skills : null).flat(Infinity).filter(Boolean) : []));
+    button.hidden = !known || details.equipment.length === 0;
+    button.textContent = `Show changes vs. run ${compared?.number}`;
+    button.setAttribute('aria-pressed', String(active));
+    button.classList.toggle('primary', active);
+  }
+
+  async function update() {
+    draw();
+    const wanted = compared;
+    if (!wanted) return;
+    const loaded = await load(wanted.id).catch(() => null);
+    if (compared === wanted && loaded) {
+      otherDetails = loaded;
+      draw();
+    }
+  }
+
+  const saved = h('span', { class: 'small', role: 'status' });
+  let timer;
+  let lastSaved = details.note;
+  const save = async () => {
+    clearTimeout(timer);
+    const text = note.value;
+    if (text === lastSaved) return;
+    try {
+      await saveNote(text);
+      lastSaved = text;
+      saved.textContent = 'Saved';
+    } catch (error) {
+      saved.textContent = `Not saved: ${error}`;
+    }
+  };
+  const note = h('textarea', { rows: 3, value: details.note, oninput: () => {
+    saved.textContent = '';
+    clearTimeout(timer);
+    timer = setTimeout(save, 500);
+  }, onchange: save });
+
+  const root = h('div', { class: 'run-page' },
+    header(run, best, details),
+    h('section', { class: 'times' },
+      h('div', { class: 'section-head' }, h('h2', {}, 'Splits'),
+        comparisons.length > 0 ? h('label', { class: 'muted compare' }, 'Compare to', select) : h('span', { class: 'muted' }, 'Nothing to compare yet')),
+      splits,
+      segmentsBlock),
+    h('section', {},
+      h('div', { class: 'section-head' }, h('h2', {}, 'Equipment'), button),
+      details.equipment.length === 0 && h('p', { class: 'empty' }, 'No equipment was saved for this run.'),
+      details.unknown_items > 0 && h('p', { class: 'warning' }, `${details.unknown_items} item(s) are missing from the database: the skill list is incomplete.`),
+      equipment,
+      details.equipment.length > 0 && h('details', { class: 'more' }, h('summary', {}, 'Active skills'), skills)),
+    h('label', { class: 'notes muted' }, h('span', { class: 'note-title' }, 'Notes', saved), note),
+    tip);
+  update();
+  // Called before leaving the page, so a note is never lost.
+  root.leave = save;
+  return root;
+}

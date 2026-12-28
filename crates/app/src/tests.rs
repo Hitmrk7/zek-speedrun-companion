@@ -1,0 +1,269 @@
+//! Calculs affichés dans la liste, la fiche et l'overlay, avec des données simulées.
+
+use game_data::Database;
+use game_reader::{
+    EquipSlot, Equipment, EquippedItem, MonsterRecord, MonsterStatus, RunRecord, RunResult,
+    SavedRun, SplitTimes, Weapon,
+};
+
+use crate::overlay::{Color, overlay_view};
+use crate::view::{PbStatus, details, row};
+
+fn splits(times: [u32; 4]) -> SplitTimes {
+    let [hp75, hp50, hp25, end] = times.map(|time| (time > 0).then_some(time));
+    SplitTimes {
+        hp75,
+        hp50,
+        hp25,
+        end,
+    }
+}
+
+fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
+    MonsterRecord {
+        target_key: id,
+        id,
+        role_id: 0,
+        legendary_id: 0,
+        max_health: Some(7_000.0),
+        outcome: (times[3] > 0).then_some(MonsterStatus::Dead),
+        splits: splits(times),
+    }
+}
+
+/// Une run de la quête 93 (Ajarakan). Un temps nul veut dire « pas atteint ».
+fn run(times: [u32; 4]) -> RunRecord {
+    let end = (times[3] > 0).then_some(times[3]);
+    RunRecord {
+        format: 1,
+        game_version: "1.43.0.0".to_owned(),
+        started_at_ms: 0,
+        quest_id: 93,
+        quest_origin: Some(2),
+        quest_level: Some(2),
+        quest_strength: None,
+        result: if end.is_some() {
+            RunResult::Cleared
+        } else {
+            RunResult::Abandoned
+        },
+        final_ms: end,
+        kill_ms: end,
+        official_ms: end,
+        seen_from_start: true,
+        weapon: Some(Weapon::DualBlades),
+        weapons_used: vec![Weapon::DualBlades],
+        players: Some(1),
+        equipment: None,
+        monsters: vec![monster(26, times)],
+        rejected_health_readings: 0,
+    }
+}
+
+fn save(runs: impl IntoIterator<Item = RunRecord>) -> Vec<SavedRun> {
+    let name = |(index, run)| SavedRun {
+        id: format!("run-{index}"),
+        run,
+    };
+    runs.into_iter().enumerate().map(name).collect()
+}
+
+const PB: [u32; 4] = [40_000, 80_000, 120_000, 180_000];
+
+#[test]
+fn the_list_shows_the_current_pb_and_the_beaten_one() {
+    let database = Database::load().unwrap();
+    let mut bow = run([10, 20, 30, 40]);
+    bow.weapon = Some(Weapon::Bow);
+    let runs = save([
+        run([50_000, 90_000, 140_000, 200_000]),
+        bow,
+        run([50_000, 0, 0, 0]),
+        run(PB),
+        run([50_000, 90_000, 140_000, 190_000]),
+    ]);
+    let rows: Vec<_> = (0..runs.len())
+        .map(|index| row(&database, &runs, index, false))
+        .collect();
+    let status: Vec<_> = rows.iter().map(|row| row.pb).collect();
+    use PbStatus::{Beaten, Current, No};
+    assert_eq!(status, [Beaten, Current, No, Current, No]);
+    // L'arc est une autre catégorie : il ne compte pas dans la numérotation.
+    let numbers: Vec<_> = rows.iter().map(|row| (row.number, row.attempts)).collect();
+    assert_eq!(
+        numbers,
+        [(1, 4), (1, 1), (2, 4), (3, 4), (4, 4)].map(|(number, all)| (Some(number), all))
+    );
+    assert_eq!(rows[0].quest, "Scorching Simian");
+    assert_eq!(rows[0].quest_kind, "Optional");
+    assert_eq!(rows[0].monsters[0].name, "Ajarakan");
+}
+
+#[test]
+fn an_investigation_without_stars_is_not_numbered() {
+    let mut old = run(PB);
+    old.quest_id = 391;
+    old.quest_origin = Some(4);
+    old.quest_level = None;
+    let row = row(&Database::load().unwrap(), &save([old]), 0, false);
+    assert_eq!((row.number, row.attempts, row.pb), (None, 0, PbStatus::No));
+    assert_eq!(row.quest, "Investigation");
+}
+
+#[test]
+fn a_run_page_compares_with_the_pb_and_adds_the_best_segments() {
+    let database = Database::load().unwrap();
+    let runs = save([
+        run(PB),
+        run([30_000, 90_000, 125_000, 190_000]),
+        run([0, 0, 0, 0]),
+    ]);
+    let page = details(&database, &runs, 1, "note".to_owned());
+    // La run arrêtée avant 75 % n'est pas proposée.
+    assert_eq!(page.comparisons.len(), 1);
+    assert_eq!(page.compare_to.as_deref(), Some("run-0"));
+    assert!(page.run.has_note);
+    // 30 + 40 + 35 + 60 secondes : le meilleur de chaque segment.
+    assert_eq!(page.best_possible_ms, Some(165_000));
+    assert_eq!(page.average_ms, Some(185_000));
+    // Le PB se compare à la meilleure des autres.
+    let page = details(&database, &runs, 0, String::new());
+    assert_eq!(page.compare_to.as_deref(), Some("run-1"));
+    // Sans run terminée, pas de temps inventé.
+    let page = details(&database, &save([run([5_000, 0, 0, 0])]), 0, String::new());
+    assert_eq!((page.best_possible_ms, page.average_ms), (None, None));
+}
+
+#[test]
+fn equipment_shows_weapons_first_with_icons_and_effects() {
+    let item = |slot, values, jewels: &[i16]| EquippedItem {
+        slot,
+        values,
+        creation_bonus: 0,
+        grinding_bonus: None,
+        unknown: 0,
+        flags: [0; 4],
+        jewels: jewels.iter().map(|id| Some(*id)).collect(),
+        charm_values: vec![-1; 4],
+    };
+    let mut worn = run(PB);
+    worn.equipment = Some(Equipment(vec![
+        item(EquipSlot::Weapon1, [2, 91, 0], &[8]),
+        item(EquipSlot::Head, [100, 0, 0], &[126, 9_999]),
+        item(EquipSlot::Weapon2, [11, 98, 0], &[]),
+    ]));
+    let page = details(&Database::load().unwrap(), &save([worn]), 0, String::new());
+    let labels: Vec<_> = page
+        .equipment
+        .iter()
+        .map(|it| (it.label.as_str(), it.name.as_str(), it.icon.as_str()))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("Dual Blades", "Eternal Cusp", "weapon-dual-blades-r8"),
+            ("Bow (secondary)", "Calamitous Angel", "weapon-bow-r8"),
+            ("Head", "G. Ebony Helm β", "armor-head-r6"),
+        ]
+    );
+    let jewels = &page.equipment[2].jewels;
+    assert_eq!(jewels[0].icon.as_deref(), Some("jewel-3-dark-purple"));
+    assert_eq!(jewels[0].skills[0].name, "Weakness Exploit");
+    assert!(jewels[0].skills[0].effect.is_some());
+    assert_eq!(jewels[1].name, "Unknown #9999");
+    assert_eq!(page.unknown_items, 1);
+}
+
+/// La run en cours, comme le suivi la décrit avant la fin.
+fn current(times: [u32; 4]) -> RunRecord {
+    RunRecord {
+        result: RunResult::Interrupted,
+        final_ms: None,
+        kill_ms: None,
+        official_ms: None,
+        ..run(times)
+    }
+}
+
+#[test]
+fn the_overlay_is_green_ahead_red_behind_and_white_without_pb() {
+    let database = Database::load().unwrap();
+    let saved = save([run(PB)]);
+    let show = |saved: &[SavedRun], times, now| {
+        overlay_view(&database, saved, &current(times), now, false)
+    };
+
+    let first = show(&[], [41_000, 0, 0, 0], 50_000);
+    assert_eq!((first.color, first.diff), (Color::White, None));
+    assert_eq!(first.status, "Attempt 1");
+    assert_eq!(first.title, "Dual Blades, Solo");
+
+    let ahead = show(&saved, [38_000, 0, 0, 0], 50_000);
+    assert_eq!((ahead.color, ahead.diff), (Color::Ahead, Some(-2_000)));
+    assert_eq!(ahead.status, "Attempt 2");
+    let current_rows: Vec<_> = ahead.rows.iter().map(|row| row.current).collect();
+    assert_eq!(current_rows, [false, true, false, false]);
+
+    let behind = show(&saved, [41_000, 0, 0, 0], 50_000);
+    assert_eq!((behind.color, behind.diff), (Color::Behind, Some(1_000)));
+
+    // En avance à 75 %, mais le PB aurait déjà franchi 50 % : le retard s'affiche tout de suite.
+    let losing = show(&saved, [38_000, 0, 0, 0], 85_000);
+    assert_eq!((losing.color, losing.diff), (Color::Behind, Some(5_000)));
+}
+
+#[test]
+fn the_overlay_is_gold_only_for_a_finished_pb() {
+    let database = Database::load().unwrap();
+    let saved = save([run(PB)]);
+    let show = |run: &RunRecord| overlay_view(&database, &saved, run, 999_999, true);
+
+    let better = show(&run([41_000, 81_000, 119_000, 170_000]));
+    assert_eq!((better.color, better.diff), (Color::Pb, Some(-10_000)));
+    assert_eq!(
+        (better.status.as_str(), better.timer_ms),
+        ("New PB", 170_000)
+    );
+    let colors: Vec<_> = better.rows.iter().map(|row| row.color).collect();
+    assert_eq!(
+        colors,
+        [Color::Behind, Color::Behind, Color::Ahead, Color::Pb]
+    );
+
+    let slower = show(&run([30_000, 60_000, 90_000, 181_000]));
+    assert_eq!((slower.color, slower.diff), (Color::Behind, Some(1_000)));
+    assert_eq!(slower.status, "Cleared");
+
+    let abandoned = show(&run([30_000, 0, 0, 0]));
+    assert_eq!(
+        (abandoned.color, abandoned.status.as_str()),
+        (Color::Ahead, "Abandoned")
+    );
+
+    let first = overlay_view(&database, &[], &run(PB), 0, true);
+    assert_eq!((first.color, first.diff), (Color::Pb, None));
+}
+
+#[test]
+fn with_two_monsters_the_overlay_follows_the_one_still_alive() {
+    let database = Database::load().unwrap();
+    let hunt = |first, second| RunRecord {
+        monsters: vec![monster(26, first), monster(5, second)],
+        ..run([0, 0, 0, 200_000])
+    };
+    let saved = save([hunt(
+        [10, 20, 30, 40_000],
+        [50_000, 60_000, 70_000, 200_000],
+    )]);
+    let now = RunRecord {
+        result: RunResult::Interrupted,
+        final_ms: None,
+        kill_ms: None,
+        official_ms: None,
+        ..hunt([10, 20, 30, 35_000], [49_000, 0, 0, 0])
+    };
+    let view = overlay_view(&database, &saved, &now, 55_000, false);
+    assert_eq!(view.status, "Gypceros");
+    assert_eq!(view.rows[0].pb, Some(50_000));
+    assert_eq!((view.diff, view.color), (Some(-1_000), Color::Ahead));
+}

@@ -1,0 +1,54 @@
+//! Lecture complète du jeu à un instant donné.
+
+use std::time::{Duration, Instant};
+
+use crate::{
+    AddressMap, Equipment, GameProcess, Observation, ReadError, read_equipment, read_monsters,
+    read_player_count, read_quest, read_quest_targets, read_weapon,
+};
+
+/// L'équipement change rarement : inutile de le relire à chaque fois.
+const EQUIPMENT_EVERY: Duration = Duration::from_secs(1);
+
+pub struct GameReader<'a> {
+    game: &'a GameProcess,
+    map: AddressMap,
+    equipment: Option<Equipment>,
+    equipment_read_at: Option<Instant>,
+}
+
+impl<'a> GameReader<'a> {
+    /// `None` si la version exacte du jeu n'est pas prise en charge.
+    pub fn new(game: &'a GameProcess) -> Option<Self> {
+        Some(Self {
+            map: AddressMap::for_version(&game.version)?,
+            game,
+            equipment: None,
+            equipment_read_at: None,
+        })
+    }
+
+    /// Le second résultat dit pourquoi la liste des monstres est vide, si elle est illisible.
+    pub fn observe(&mut self) -> (Observation, Option<ReadError>) {
+        let (game, base, map) = (self.game, self.game.base, &self.map);
+        let quest = read_quest(game, base, map);
+        let monsters = read_monsters(game, base, map);
+        let monster_error = monsters.as_ref().err().copied();
+        if self
+            .equipment_read_at
+            .is_none_or(|last| last.elapsed() >= EQUIPMENT_EVERY)
+        {
+            self.equipment_read_at = Some(Instant::now());
+            self.equipment = read_equipment(game, base, map).ok().flatten();
+        }
+        let seen = Observation {
+            quest,
+            targets: read_quest_targets(game, base, map).unwrap_or_default(),
+            monsters: monsters.unwrap_or_default(),
+            weapon: read_weapon(game, base, map).ok().flatten(),
+            players: read_player_count(game, base, map).ok().flatten(),
+            equipment: self.equipment.clone(),
+        };
+        (seen, monster_error)
+    }
+}

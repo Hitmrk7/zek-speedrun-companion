@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; cursor: default; }
+body { padding: 16px; color: #f6f5f1; font-family: Barlow, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; }
+.box { width: 404px; border-radius: 4px; overflow: hidden; background: linear-gradient(180deg, rgba(8, 10, 14, .92), rgba(8, 10, 14, .82)); box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.moving .box { outline: 3px solid #ffd166; cursor: move; }
+.head { height: 49px; padding: 0 18px 0 13px; display: flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 20px; line-height: 1.2; font-weight: 700; }
+.head img { width: 34px; height: 36px; flex: none; }
+.head span:last-child { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 500; color: #c3c9d1; }
+.rows { padding: 8px 0 5px; }
+.row { position: relative; height: 38px; padding: 0 18px; display: grid; grid-template-columns: 1fr 92px 86px 92px; align-items: center; font-size: 21px; font-weight: 600; text-align: right; }
+.row > :first-child { text-align: left; }
+.row.labels { height: 24px; font-size: 16px; font-weight: 500; color: #c3c9d1; }
+.row.waiting > :first-child, .pb { color: #c3c9d1; }
+.pb { font-weight: 500; }
+.row.current { background: linear-gradient(90deg, rgba(255, 81, 59, .3), rgba(255, 255, 255, .06) 70%); }
+.row.current::before { content: ''; position: absolute; left: 6px; top: 8px; bottom: 8px; width: 4px; background: #ff513b; transform: skewX(-11deg); }
+.row.flash { animation: flash .9s ease-out; }
+.timer { padding: 9px 18px 12px; display: flex; align-items: baseline; justify-content: flex-end; border-top: 1px solid rgba(255, 255, 255, .13); }
+.compact .timer { justify-content: space-between; border-top: 0; }
+.gap { font-size: 25px; font-weight: 600; }
+.big { margin-left: auto; font-size: 72px; line-height: 1; font-weight: 700; letter-spacing: -1px; }
+.big span { font-size: 44px; }
+.white { color: #f6f5f1; } .ahead { color: #62dc92; } .behind { color: #ff8272; } .gold { color: #ffd166; }
+@keyframes flash { from { background-color: rgba(255, 255, 255, .38); } to { background-color: rgba(255, 255, 255, 0); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

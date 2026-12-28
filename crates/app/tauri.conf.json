@@ -1,0 +1,46 @@
+{
+  "productName": "Zek Speedrun Companion",
+  "identifier": "perso.zek-speedrun-companion",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' http://icon.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "publisher": "Zek",
+    "homepage": "https://github.com/Hitmrk7/zek-speedrun-companion",
+    "license": "GPL-3.0-only",
+    "copyright": "Zek. Game images belong to Capcom.",
+    "shortDescription": "Speedrun timer and run journal for Monster Hunter Wilds",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcxQzgxQkNFOTU2RTcxOUQKUldTZGNXNlZ6aHZJY1MzMUpSa0lYN2V5ZklUL01pYi9IMjMwcUdNZHVHdDVkUjRsTzdUUjF2WmQK",
+      "endpoints": [
+        "https://github.com/Hitmrk7/zek-speedrun-companion/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

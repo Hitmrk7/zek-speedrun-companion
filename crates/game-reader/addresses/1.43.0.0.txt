@@ -1,0 +1,29 @@
+# Monster Hunter Wilds 1.43.0.0 : uniquement les adresses que nous utilisons.
+# Source : HunterPie (https://github.com/HunterPie/HunterPie), licence Apache-2.0,
+# fichier HunterPie/Address/MonsterHunterWilds.1.43.0.0.map,
+# commit 1fa919b7706624dc1a956e9e6e113183b001ce1f. Voir THIRD_PARTY.md.
+Address Encryption::Round 0x149D4730
+Address Encryption::Key 0x149D4740
+Address Game::EnemyManager 0x148F67C0
+Address Game::QuestManager 0x148EBCD0
+Address Game::PlayerManager 0x1485F440
+Address Game::SaveManager 0x14847B18
+Offset Environment::MonsterList 0x2D0
+Offset Monster::Magic 0x10,0x28,0x14
+Offset Monster::BasicData 0x30,0x40,0x108
+Offset Monster::Health 0x30,0x38,0x10
+Offset Monster::AI 0x30,0x40,0xE8
+Offset Monster::TargetKey 0x30,0x40,0x100,0x18
+Offset Player::Local 0x50,0x20,0x10
+Offset Player::Gear 0x30,0x40,0x10
+Offset Player::Party 0x60
+Offset Quest::Data 0x178,0x30
+Offset Quest::CurrentInformation 0x178,0x38,0x18
+Offset Quest::IsRetrying 0x178,0xD5
+Offset Save::Index 0xE0
+Offset Save::Data 0x80,0x10,0x20
+# Nommé Save::SpecializedTool dans HunterPie : la même liste contient les index d'équipement.
+Offset Equip::Index 0x90,0x10,0x10
+
+# Relevé par nous en jeu le 28 décembre 2026, absent de HunterPie.
+Offset Equip::Box 0x90,0x18

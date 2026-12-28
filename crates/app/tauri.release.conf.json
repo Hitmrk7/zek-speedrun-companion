@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "../../data/icons/": "icons/",
+      "../../LICENSE": "LICENSE.txt",
+      "../../THIRD_PARTY.md": "THIRD_PARTY.md",
+      "ui/fonts/OFL.txt": "Barlow-OFL.txt"
+    }
+  }
+}
