@@ -149,15 +149,40 @@ fn pb_status(runs: &[SavedRun], index: usize) -> PbStatus {
     }
 }
 
+/// Nom et type de la quête, sauf pour une enquête.
+fn quest_name(database: &Database, runs: &[SavedRun], quest_id: i32) -> (String, String) {
+    if let (Some(name), Some(kind)) = (database.quest(quest_id), database.quest_kind(quest_id)) {
+        return (name.to_owned(), kind.to_owned());
+    }
+    // Une run abandonnée peut manquer de monstres : toutes celles de la quête servent.
+    let mut found = runs
+        .iter()
+        .map(|saved| &saved.run)
+        .filter(|run| run.quest_id == quest_id && !run.is_investigation())
+        .filter_map(|run| {
+            let monsters = run.monsters.iter();
+            let targets: Vec<_> = monsters
+                .map(|it| (it.id, it.role_id, it.legendary_id))
+                .collect();
+            database.event_quest(quest_id, run.quest_level, &targets)
+        });
+    match found.next() {
+        Some(quest) if found.all(|other| other.name == quest.name) => {
+            (quest.name.clone(), quest.kind.clone())
+        }
+        _ => (or_number(None, quest_id), "quest".to_owned()),
+    }
+}
+
 /// `runs` est trié par date.
 pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool) -> RunRow {
     let SavedRun { id, run } = &runs[index];
     let comparable = |saved: &&SavedRun| saved.run.is_comparable_to(run);
-    let quest_kind = if run.is_investigation() {
-        "Investigation".to_owned()
+    let (quest, quest_kind) = if run.is_investigation() {
+        ("Investigation".to_owned(), "Investigation".to_owned())
     } else {
-        let kind = database.quest_kind(run.quest_id).unwrap_or("quest");
-        kind[..1].to_uppercase() + &kind[1..]
+        let (quest, kind) = quest_name(database, runs, run.quest_id);
+        (quest, kind[..1].to_uppercase() + &kind[1..])
     };
     RunRow {
         id: id.clone(),
@@ -165,11 +190,7 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
             .is_comparable_to(run)
             .then(|| runs[..=index].iter().filter(comparable).count()),
         attempts: runs.iter().filter(comparable).count(),
-        quest: if run.is_investigation() {
-            "Investigation".to_owned()
-        } else {
-            or_number(database.quest(run.quest_id), run.quest_id)
-        },
+        quest,
         quest_kind,
         stars: run.quest_level,
         strength: run.quest_strength,

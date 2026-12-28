@@ -110,6 +110,22 @@ struct Quest {
     kind: String,
 }
 
+/// Quête événement ou défi : absente de la base, tirée de la page officielle de Capcom.
+#[derive(Debug, Deserialize)]
+pub struct EventQuest {
+    pub name: String,
+    pub kind: String,
+    level: u8,
+    /// Connu seulement si l'utilisateur a confirmé le nom en jeu.
+    number: Option<i32>,
+    /// Nom complet de chaque monstre. À plusieurs, la variante n'est pas toujours connue.
+    targets: Vec<String>,
+}
+
+/// Défis libres : même monstre et mêmes étoiles qu'une quête événement, donc jamais devinés.
+/// Supposé d'après leurs codes de mission (602000, 622000, 632000, 642000 et 652000).
+const FREE_CHALLENGES: [i32; 5] = [462, 536, 547, 557, 559];
+
 #[derive(Debug, Deserialize)]
 struct WeaponData {
     number: Option<i32>,
@@ -172,6 +188,7 @@ pub struct Database {
     ailments: Vec<AilmentData>,
     npcs: Vec<Npc>,
     quests: Vec<Quest>,
+    event_quests: Vec<EventQuest>,
     weapons: Vec<WeaponData>,
     armors: Vec<Armor>,
     charms: Vec<Charm>,
@@ -268,6 +285,7 @@ impl Database {
             ailments: table!("ailments")?,
             npcs: table!("npcs")?,
             quests: table!("quests")?,
+            event_quests: table!("event_quests")?,
             weapons: table!("weapons")?,
             armors: table!("armors")?,
             charms: table!("charms")?,
@@ -284,6 +302,42 @@ impl Database {
     pub fn quest_kind(&self, number: i32) -> Option<&str> {
         let quest = self.quests.iter().find(|it| it.number == Some(number))?;
         Some(&quest.kind)
+    }
+
+    /// Quête événement de ce numéro, ou la seule qui a ces étoiles et ces monstres.
+    ///
+    /// `targets` : numéro, rôle et légende de chaque monstre. `None` si deux quêtes conviennent.
+    pub fn event_quest(
+        &self,
+        number: i32,
+        level: Option<u8>,
+        targets: &[(i32, i32, i32)],
+    ) -> Option<&EventQuest> {
+        let mut quests = self.event_quests.iter();
+        if let Some(quest) = quests.find(|quest| quest.number == Some(number)) {
+            return Some(quest);
+        }
+        if FREE_CHALLENGES.contains(&number) {
+            return None;
+        }
+        let names = |exact: bool| -> Option<Vec<&str>> {
+            let name = |&(id, role, legendary)| match exact {
+                true => self.monster(id, role, legendary),
+                false => self.monster(id, 0, 0),
+            };
+            let mut names: Vec<_> = targets.iter().map(name).collect::<Option<_>>()?;
+            names.sort_unstable();
+            Some(names)
+        };
+        let (exact, species) = (names(true)?, names(false)?);
+        let mut found = self.event_quests.iter().filter(|quest| {
+            let mut wanted: Vec<_> = quest.targets.iter().map(String::as_str).collect();
+            wanted.sort_unstable();
+            quest.number.is_none()
+                && Some(quest.level) == level
+                && (wanted == exact || wanted.len() > 1 && wanted == species)
+        });
+        found.next().filter(|_| found.next().is_none())
     }
 
     /// Nom du monstre, avec sa variante comme dans le jeu (« Tempered Doshaguma »).
@@ -594,6 +648,49 @@ mod tests {
         assert_eq!(database.monster(16, 1, 1), Some("Tempered Doshaguma"));
         assert_eq!(database.monster(16, 1, 0), Some("Alpha Doshaguma"));
         assert_eq!(database.monster(9_999, 0, 0), None);
+    }
+
+    #[test]
+    fn event_quests_are_found_by_stars_and_monsters() {
+        let database = Database::load().unwrap();
+        let name = |number, level, targets: &[_]| {
+            let quest = database.event_quest(number, Some(level), targets)?;
+            Some(quest.name.as_str())
+        };
+        let (rey_dau, arkveld) = ((23, 0, 2), (27, 0, 2));
+        // Confirmées en jeu : le numéro suffit.
+        assert_eq!(name(558, 10, &[]), Some("Freedom from Solitude"));
+        assert_eq!(name(584, 9, &[]), Some("Specter of Their Sins"));
+        // 9999 : numéro inventé pour le test.
+        assert_eq!(name(9999, 8, &[rey_dau]), Some("A Silent Flash"));
+        let ten_stars = name(9999, 10, &[rey_dau]);
+        assert_eq!(ten_stars, Some("Ruler of the Desert Kingdom"));
+        assert_eq!(name(9999, 10, &[arkveld]), Some("Event: Unchained Arkveld"));
+        // L'ordre des monstres ne compte pas.
+        for targets in [[(8, 0, 1), (1, 0, 1)], [(1, 0, 1), (8, 0, 1)]] {
+            assert_eq!(name(9999, 7, &targets), Some("Endless Sky, Endless Sea"));
+        }
+        // Rien de sûr : variante différente, deux quêtes possibles, défi libre, monstre manquant.
+        assert_eq!(name(9999, 8, &[(23, 0, 1)]), None);
+        assert_eq!(name(9999, 6, &[(31, 0, 1)]), None);
+        assert_eq!(name(462, 8, &[rey_dau]), None);
+        assert_eq!(name(9999, 7, &[(8, 0, 1)]), None);
+        assert_eq!(name(9999, 8, &[]), None);
+    }
+
+    #[test]
+    fn event_quests_use_known_monsters() {
+        let database = Database::load().unwrap();
+        let known = |target: &String| {
+            database.monsters.iter().any(|monster| {
+                monster.name == *target || monster.variants.iter().any(|it| it.name == *target)
+            })
+        };
+        for quest in &database.event_quests {
+            assert!(quest.targets.iter().all(known), "{}", quest.name);
+            assert!((1..=10).contains(&quest.level));
+            assert!(quest.number.is_none_or(|it| database.quest(it).is_none()));
+        }
     }
 
     #[test]

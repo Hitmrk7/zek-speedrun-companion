@@ -12,6 +12,7 @@
 | `skills.json` | 179 | effet de chaque niveau, bonus de set et de groupe compris |
 | `monsters.json` | 55 | dont 34 grands monstres, PV de base, variantes |
 | `quests.json` | 216 | type, étoiles, objectif, monstres |
+| `event_quests.json` | 78 | 65 quêtes événement et 13 défis, voir plus bas |
 | `weapons.json` | 1188 | les 14 types |
 | `armors.json` | 194 séries | 714 pièces |
 | `charms.json` | 64 | dont 4 charms aléatoires |
@@ -44,9 +45,21 @@ Le jeu donne de petits numéros (jewel 126), la base utilise de longs identifian
 - Seuils vus sur cet écran : 2 et 4 pièces pour un set, 3 pour un groupe. **Supposé** pareil pour tous les autres.
 - Bonus d'une arme Artian : code à trois chiffres réparti dans le bonus de fabrication (21081011 donne 281, soit Gogmapocalypse et Lord's Fury). Vérifié en jeu sur une seule arme.
 
+## Quêtes événement
+
+Elles ne sont ni dans mhdb-wilds-data, ni parmi les textes des archives du jeu (vérifié pour 558 et 584). Le logiciel retrouve leur nom avec les étoiles, les monstres et leur variante. Si deux quêtes conviennent, il n'en choisit aucune et affiche « Unknown » avec le numéro.
+
+- **Sources, lues le 29 décembre 2026** : la [page officielle de Capcom](https://info.monsterhunter.com/wilds/event-quest/en-us/schedule) pour les noms, les étoiles et les cibles. Quand elle dit seulement « all target monsters », les monstres viennent d'un [guide Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3439200603) et de [Game8](https://game8.co/games/Monster-Hunter-Wilds/archives/500845), comme les 5 quêtes d'ingrédients et les 2 défis absents de la page.
+- **Confirmé en jeu par l'utilisateur** : 558 « Freedom from Solitude » et 584 « Specter of Their Sins ». Leur numéro suffit (champ `number`).
+- **Supposé** : tous les autres noms, tant qu'ils n'ont pas été vus en jeu.
+- **Impossible à départager** : 13 quêtes, en 6 groupes (★6 Tempered Xu Wu, ★6 Nu Udra, ★6 Seregios, ★5 Doshaguma, ★5 Rathalos, ★4 Quematrice). Il faut confirmer leur numéro en jeu.
+- **Défis libres** : 462, 536, 547, 557 et 559 ne sont jamais devinés, car ils ont le même monstre qu'une quête événement. Supposé d'après leurs codes de mission, qui suivent tous la même forme (602000, 622000…).
+- **Nouvelle quête événement** : ajouter une ligne dans `event_quests.json`.
+
 ## Ce qui manque
 
 - 97 quêtes sur 216 n'ont pas de numéro du jeu dans la table : elles s'affichent « unknown » avec leur numéro.
+- Les noms des quêtes d'arène, de « Neon Neopterons » (petits monstres) et des cinq défis libres : ces quêtes s'affichent « Unknown » avec leur numéro.
 - Le nom des cinq renforcements d'une arme Artian. Ils sont lus et enregistrés sous forme de numéros.
 - Les missions d'histoire sans niveau ni objectif (99 missions n'ont pas de niveau).
 - Les textes japonais, français, etc. ont été retirés volontairement.

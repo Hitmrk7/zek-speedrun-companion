@@ -100,6 +100,39 @@ fn the_list_shows_the_current_pb_and_the_beaten_one() {
 }
 
 #[test]
+fn an_event_quest_is_named_from_its_monster_and_stars() {
+    let database = Database::load().unwrap();
+    // 9999 : numéro inventé pour le test.
+    let event = |quest_id, level, monster| {
+        let mut event = run(PB);
+        event.quest_id = quest_id;
+        event.quest_level = Some(level);
+        let record = &mut event.monsters[0];
+        (record.id, record.role_id, record.legendary_id) = monster;
+        event
+    };
+    let mut without_monster = event(9999, 8, (23, 0, 2));
+    without_monster.monsters.clear();
+    let runs = save([
+        event(558, 10, (27, 0, 2)),
+        event(9999, 8, (23, 0, 2)),
+        without_monster,
+        event(9998, 6, (31, 0, 1)),
+    ]);
+    let names: Vec<_> = (0..runs.len())
+        .map(|index| row(&database, &runs, index, false))
+        .map(|row| (row.quest, row.quest_kind))
+        .collect();
+    let expected = [
+        ("Freedom from Solitude", "Event"),
+        ("A Silent Flash", "Event"),
+        ("A Silent Flash", "Event"),
+        ("Unknown #9998", "Quest"),
+    ];
+    assert_eq!(names, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+}
+
+#[test]
 fn an_investigation_without_stars_is_not_numbered() {
     let mut old = run(PB);
     old.quest_id = 391;
