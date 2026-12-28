@@ -1,5 +1,6 @@
 //! Fausse chasse pour vérifier l'overlay sans le jeu. Seulement dans la version d'essai,
-//! avec `ZEK_SIMULATE=1` et un dossier `ZEK_LOGS` à part.
+//! avec `ZEK_SIMULATE=1` et un dossier `ZEK_LOGS` à part. `ZEK_SIMULATE=repeat` enchaîne des
+//! chasses courtes, avec assez d'attente pour que l'overlay se cache entre deux.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,16 +12,22 @@ use game_reader::{
 
 use crate::recorder::Recorder;
 
-/// Durée de la chasse, en secondes réelles et en secondes du faux chrono.
-const REAL: f32 = 20.0;
+/// Durée de la chasse, en secondes du faux chrono.
 const GAME: f32 = 200.0;
 
 pub fn run(mut recorder: Recorder) {
     let mut tracker = RunTracker::new("simulation".to_owned());
+    let repeat = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "repeat");
+    // Durée réelle de la chasse et délai entre deux, en secondes.
+    let (real, period) = if repeat {
+        (4.0, 40.0)
+    } else {
+        (20.0, f32::MAX)
+    };
     let start = Instant::now();
     loop {
-        let seconds = start.elapsed().as_secs_f32() - 3.0;
-        let progress = seconds / REAL;
+        let seconds = start.elapsed().as_secs_f32() % period - 3.0;
+        let progress = seconds / real;
         let state = match progress {
             ..0.0 => QuestState::NoQuest,
             ..1.0 => QuestState::InQuest,

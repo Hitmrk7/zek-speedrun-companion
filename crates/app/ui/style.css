@@ -224,4 +224,18 @@ dialog p { margin: 12px 0 22px; }
   .run-time { grid-column: 1 / -1; grid-row: 2; }
   .facts { grid-row: 1; grid-column: 2; }
 }
+@media (max-height: 720px) {
+  .hero { min-height: 196px; padding-top: 34px; padding-bottom: 16px; }
+  .hero h1 { font-size: 42px; }
+  .records { margin-top: 12px; }
+  .hero-monster { width: 150px; height: 150px; }
+  .hero-monster + .hero-monster { width: 108px; height: 108px; }
+  .hero-monster:nth-child(3) { width: 86px; height: 86px; }
+  .run-head { padding-top: 60px; row-gap: 10px; }
+  .run-head h1 { font-size: 32px; }
+  .portrait { width: 104px; height: 104px; }
+  .big { font-size: 88px; }
+  .big span { font-size: 48px; }
+  .logo { margin-top: 18px; margin-bottom: 14px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

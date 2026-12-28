@@ -35,6 +35,8 @@ Le visuel vient du logo et de l'animation d'ouverture : encre noire, blanc cass�
 
 L'overlay et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille de l'overlay s'ajoute à cette adaptation.
 
+Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. L'overlay garde alors sa taille et sa place, le reste de sa fenêtre est transparent. Pour le déplacer : « Move overlay », puis glisse-le à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
+
 ## Où sont les données
 
 - Logiciel installé : `%APPDATA%\perso.zek-speedrun-companion\logs\`. Une mise à jour ou une désinstallation ne les efface pas, sauf si on coche la case qui le demande.

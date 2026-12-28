@@ -38,7 +38,7 @@ impl Default for Settings {
 impl Settings {
     pub fn clamped(mut self) -> Self {
         self.scale = if self.scale.is_finite() {
-            self.scale.clamp(0.6, 1.4)
+            self.scale.clamp(0.5, 2.0)
         } else {
             1.0
         };
@@ -89,6 +89,6 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{"compact":true,"scale":9}"#).unwrap();
         let settings = settings.clamped();
         assert!(settings.overlay && settings.compact);
-        assert_eq!(settings.scale, 1.4);
+        assert_eq!(settings.scale, 2.0);
     }
 }

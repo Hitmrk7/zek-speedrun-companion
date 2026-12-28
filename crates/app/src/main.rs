@@ -41,6 +41,7 @@ pub struct App {
     icons: PathBuf,
     overlay_active: AtomicBool,
     moving: AtomicBool,
+    place: Mutex<window::Place>,
 }
 
 /// Un verrou « empoisonné » par un plantage ailleurs garde des données utilisables.
@@ -155,6 +156,19 @@ fn drag_overlay(app: State<App>, window: WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn shift_overlay(handle: AppHandle, app: State<App>, dx: i32, dy: i32) -> Result<(), String> {
+    if !app.moving.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    window::shift(&handle, dx, dy).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn overlay_layout(handle: AppHandle) -> Option<window::Layout> {
+    window::layout(&handle)
+}
+
 /// Sert une icône de `data/icons/`. Seuls des noms simples sont acceptés.
 fn icon(folder: &Path, path: &str) -> Response<Vec<u8>> {
     let name = path.trim_start_matches('/');
@@ -222,6 +236,8 @@ fn main() {
             reset_overlay_position,
             move_overlay,
             drag_overlay,
+            shift_overlay,
+            overlay_layout,
             update::current_version,
             update::check_update,
             update::install_update,
@@ -302,6 +318,7 @@ fn load(folder: PathBuf, icons: PathBuf) -> (App, Journal) {
         icons,
         overlay_active: AtomicBool::new(false),
         moving: AtomicBool::new(false),
+        place: Mutex::default(),
     };
     (app, journal)
 }
