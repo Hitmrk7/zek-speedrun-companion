@@ -16,6 +16,8 @@
 | `armors.json` | 194 séries | 714 pièces |
 | `charms.json` | 64 | dont 4 charms aléatoires |
 | `jewels.json` | 361 | niveau, skills |
+| `monster_traits.json` | 35 | faiblesses, types, tailles des couronnes, capture possible, noms des parties ; tiré de HunterPie |
+| `ailments.json` | 24 | nom et couleur des altérations ; tiré de HunterPie |
 | `artian_skills.json` | 294 | bonus de set et de groupe des armes Artian |
 
 Pour la refaire après un patch : `cargo run -p build-database -- <dossier output/merged> <enumsmhwilds.json> <enums_mappings_mhwilds.json>`. L'outil s'arrête si un nom anglais manque ou si une pièce renvoie à un skill inconnu.

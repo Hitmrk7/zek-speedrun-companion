@@ -22,6 +22,10 @@ pub struct Settings {
     pub scale: f64,
     /// Position choisie à la main, en pixels de l'écran.
     pub position: Option<(i32, i32)>,
+    /// Barre de vie des monstres.
+    pub monsters: bool,
+    pub monsters_scale: f64,
+    pub monsters_position: Option<(i32, i32)>,
 }
 
 impl Default for Settings {
@@ -31,17 +35,22 @@ impl Default for Settings {
             compact: false,
             scale: 1.0,
             position: None,
+            monsters: true,
+            monsters_scale: 1.0,
+            monsters_position: None,
         }
     }
 }
 
 impl Settings {
     pub fn clamped(mut self) -> Self {
-        self.scale = if self.scale.is_finite() {
-            self.scale.clamp(0.5, 2.0)
-        } else {
-            1.0
-        };
+        for scale in [&mut self.scale, &mut self.monsters_scale] {
+            *scale = if scale.is_finite() {
+                scale.clamp(0.5, 2.0)
+            } else {
+                1.0
+            };
+        }
         self
     }
 }
@@ -88,7 +97,7 @@ mod tests {
     fn unknown_or_missing_settings_keep_their_default() {
         let settings: Settings = serde_json::from_str(r#"{"compact":true,"scale":9}"#).unwrap();
         let settings = settings.clamped();
-        assert!(settings.overlay && settings.compact);
-        assert_eq!(settings.scale, 2.0);
+        assert!(settings.overlay && settings.compact && settings.monsters);
+        assert_eq!((settings.scale, settings.monsters_scale), (2.0, 1.0));
     }
 }

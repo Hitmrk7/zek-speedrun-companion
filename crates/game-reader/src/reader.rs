@@ -2,9 +2,11 @@
 
 use std::time::{Duration, Instant};
 
+use crate::crypto::HealthKeys;
 use crate::{
-    AddressMap, Equipment, GameProcess, Observation, ReadError, read_equipment, read_monsters,
-    read_player_count, read_quest, read_quest_targets, read_weapon,
+    AddressMap, Equipment, GameProcess, Monster, MonsterDetails, Observation, ReadError,
+    read_details, read_equipment, read_monsters, read_player_count, read_quest, read_quest_targets,
+    read_target, read_weapon,
 };
 
 /// L'équipement change rarement : inutile de le relire à chaque fois.
@@ -50,5 +52,17 @@ impl<'a> GameReader<'a> {
             equipment: self.equipment.clone(),
         };
         (seen, monster_error)
+    }
+
+    /// Ce que la barre de vie montre en plus, dans le même ordre que `monsters`.
+    pub fn details(&self, monsters: &[Monster]) -> Vec<MonsterDetails> {
+        let target = read_target(self.game, self.game.base, &self.map);
+        let keys = HealthKeys::read(self.game, self.game.base, &self.map).ok();
+        monsters
+            .iter()
+            .map(|monster| {
+                read_details(self.game, monster.address, &self.map, target, keys.as_ref())
+            })
+            .collect()
     }
 }

@@ -146,7 +146,7 @@ fn read_health(
 }
 
 /// Lit deux fois et compare : un bloc lu pendant que le jeu l'écrit donnerait un faux nombre.
-fn read_stable_block(memory: &impl Memory, pointer: u64) -> Result<[u8; 16], ReadError> {
+pub(crate) fn read_stable_block(memory: &impl Memory, pointer: u64) -> Result<[u8; 16], ReadError> {
     let address = memory.read_pointer(pointer)? + ENCRYPTED_VALUE;
     let (mut first, mut second) = ([0; 16], [0; 16]);
     memory.read(address, &mut first)?;

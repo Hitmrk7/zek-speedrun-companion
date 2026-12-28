@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bar;
 mod overlay;
 mod recorder;
 #[cfg(debug_assertions)]
@@ -15,7 +16,7 @@ mod window;
 
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use game_data::Database;
@@ -25,6 +26,7 @@ use store::{NOTES, Notes, SETTINGS, Settings};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use view::{RunDetails, RunRow};
+use window::Overlay;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, MB_ICONERROR, MessageBoxW, SetForegroundWindow,
 };
@@ -39,9 +41,10 @@ pub struct App {
     status: Mutex<Status>,
     folder: PathBuf,
     icons: PathBuf,
-    overlay_active: AtomicBool,
-    moving: AtomicBool,
-    place: Mutex<window::Place>,
+    /// Les deux éléments posés sur le jeu, dans l'ordre de `Overlay`.
+    active: [AtomicBool; 2],
+    places: Mutex<[window::Place; 2]>,
+    moving: Mutex<Option<Overlay>>,
 }
 
 /// Un verrou « empoisonné » par un plantage ailleurs garde des données utilisables.
@@ -105,7 +108,9 @@ fn current_settings(app: State<App>) -> Settings {
 }
 
 fn publish_settings(handle: &AppHandle, app: &App) -> Result<(), String> {
-    window::apply(handle).map_err(|error| error.to_string())?;
+    for overlay in Overlay::ALL {
+        window::apply(handle, overlay).map_err(|error| error.to_string())?;
+    }
     let settings = lock(&app.settings).clone();
     let _ = handle.emit("settings", &settings);
     store::save(&app.folder.join(SETTINGS), &settings).map_err(|error| error.to_string())
@@ -118,6 +123,8 @@ fn change_settings(
     overlay: bool,
     compact: bool,
     scale: f64,
+    monsters: bool,
+    monsters_scale: f64,
 ) -> Result<(), String> {
     {
         let mut settings = lock(&app.settings);
@@ -126,6 +133,9 @@ fn change_settings(
             compact,
             scale,
             position: settings.position,
+            monsters,
+            monsters_scale,
+            monsters_position: settings.monsters_position,
         }
         .clamped();
     }
@@ -133,24 +143,29 @@ fn change_settings(
 }
 
 #[tauri::command]
-fn reset_overlay_position(handle: AppHandle, app: State<App>) -> Result<(), String> {
-    app.moving.store(false, Ordering::Relaxed);
-    lock(&app.settings).position = None;
-    let _ = handle.emit("moving", false);
+fn reset_overlay_position(
+    handle: AppHandle,
+    app: State<App>,
+    overlay: Overlay,
+) -> Result<(), String> {
+    *lock(&app.moving) = None;
+    *overlay.position(&mut lock(&app.settings)) = None;
+    let _ = handle.emit("moving", None::<Overlay>);
     publish_settings(&handle, &app)
 }
 
-/// Pendant le déplacement, l'overlay s'affiche avec un exemple et accepte la souris.
+/// Pendant le déplacement, l'élément s'affiche avec un exemple et accepte la souris.
+/// Un seul à la fois : dans des fenêtres étirées sur tout l'écran, l'un cacherait l'autre.
 #[tauri::command]
-fn move_overlay(handle: AppHandle, app: State<App>, moving: bool) -> Result<(), String> {
-    app.moving.store(moving, Ordering::Relaxed);
+fn move_overlay(handle: AppHandle, app: State<App>, moving: Option<Overlay>) -> Result<(), String> {
+    *lock(&app.moving) = moving;
     let _ = handle.emit("moving", moving);
     publish_settings(&handle, &app)
 }
 
 #[tauri::command]
 fn drag_overlay(app: State<App>, window: WebviewWindow) -> Result<(), String> {
-    if !app.moving.load(Ordering::Relaxed) {
+    if Overlay::of(&window) != *lock(&app.moving) {
         return Ok(());
     }
     window.start_dragging().map_err(|error| error.to_string())
@@ -158,15 +173,15 @@ fn drag_overlay(app: State<App>, window: WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 fn shift_overlay(handle: AppHandle, app: State<App>, dx: i32, dy: i32) -> Result<(), String> {
-    if !app.moving.load(Ordering::Relaxed) {
+    let Some(overlay) = *lock(&app.moving) else {
         return Ok(());
-    }
-    window::shift(&handle, dx, dy).map_err(|error| error.to_string())
+    };
+    window::shift(&handle, overlay, dx, dy).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn overlay_layout(handle: AppHandle) -> Option<window::Layout> {
-    window::layout(&handle)
+fn overlay_layout(handle: AppHandle, window: WebviewWindow) -> Option<window::Layout> {
+    window::layout(&handle, Overlay::of(&window)?)
 }
 
 /// Sert une icône de `data/icons/`. Seuls des noms simples sont acceptés.
@@ -316,9 +331,9 @@ fn load(folder: PathBuf, icons: PathBuf) -> (App, Journal) {
         }),
         folder,
         icons,
-        overlay_active: AtomicBool::new(false),
-        moving: AtomicBool::new(false),
-        place: Mutex::default(),
+        active: Default::default(),
+        places: Mutex::default(),
+        moving: Mutex::default(),
     };
     (app, journal)
 }

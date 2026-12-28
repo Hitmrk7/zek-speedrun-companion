@@ -6,6 +6,7 @@
 - Licence : Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 - Version étudiée : commit `1fa919b7706624dc1a956e9e6e113183b001ce1f`
 - Repris ici : quelques adresses du jeu (`crates/game-reader/addresses/`) et la disposition des données de quête et de monstre et du joueur (`quest.rs`, `monster.rs`, `player.rs`) et le calcul des PV (`crypto.rs`) dans `crates/game-reader/src/`, réécrits en Rust.
+- Barre de vie : règles d'affichage (`crates/app/src/bar.rs`), icônes d'éléments et de couronnes (`crates/app/ui/monsters/`, converties en SVG), couleurs (`crates/app/ui/monsters.css`), données `monster_traits.json` et `ailments.json` dans `data/database/`.
 
 Le code source de HunterPie n'est pas dans ce dépôt.
 
@@ -46,6 +47,11 @@ Lus pour comprendre le nom et le sens des champs. Aucun code n'en est copié.
 
 - Projet : https://github.com/jpt/barlow, fichiers pris sur https://github.com/google/fonts
 - Licence : SIL Open Font License 1.1 (`crates/app/ui/fonts/OFL.txt`)
+
+## Work Sans
+
+- Projet : https://github.com/weiweihuanghuang/Work-Sans, fichiers pris dans HunterPie
+- Licence : SIL Open Font License 1.1 (`crates/app/ui/fonts/OFL-WorkSans.txt`)
 
 ## NSIS
 

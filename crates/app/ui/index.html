@@ -35,15 +35,22 @@
   <main id="page" tabindex="-1"></main>
 </div>
 <div id="overlay-panel" class="panel" hidden>
-  <h2>Overlay</h2>
+  <h2>Timer</h2>
   <label class="check"><input id="set-overlay" type="checkbox"> Show during quests</label>
   <label class="check"><input id="set-compact" type="checkbox"> Compact, timer only</label>
   <label class="range">Size <input id="set-scale" type="range" min="0.5" max="2" step="0.05"><output id="scale-value"></output></label>
   <div class="panel-buttons">
-    <button id="move" type="button" class="button">Move overlay</button>
+    <button id="move" type="button" class="button">Move timer</button>
     <button id="reset" type="button" class="button">Reset position</button>
   </div>
-  <p id="move-help" hidden>Drag the overlay where you want it, then click Done.</p>
+  <h2>Monster HP bar</h2>
+  <label class="check"><input id="set-monsters" type="checkbox"> Show monsters</label>
+  <label class="range">Size <input id="set-monsters-scale" type="range" min="0.5" max="2" step="0.05"><output id="monsters-scale-value"></output></label>
+  <div class="panel-buttons">
+    <button id="move-monsters" type="button" class="button">Move bar</button>
+    <button id="reset-monsters" type="button" class="button">Reset position</button>
+  </div>
+  <p id="move-help" hidden>Drag it where you want it, then click Done.</p>
 </div>
 <div id="options-panel" class="panel" hidden>
   <h2>Updates</h2>

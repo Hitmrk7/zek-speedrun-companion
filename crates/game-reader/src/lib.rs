@@ -5,11 +5,13 @@
 
 mod addresses;
 mod crypto;
+mod details;
 mod equipment;
 mod journal;
 mod lock;
 mod memory;
 mod monster;
+mod parts;
 mod player;
 mod process;
 mod quest;
@@ -18,11 +20,13 @@ mod run;
 mod splits;
 
 pub use addresses::AddressMap;
+pub use details::{Ailment, Gauge, MonsterDetails, read_details, read_target};
 pub use equipment::{EquipSlot, Equipment, EquippedItem, read_equipment};
 pub use journal::{Clock, Journal, SavedRun};
 pub use lock::RecorderLock;
 pub use memory::{Memory, ReadError};
 pub use monster::{Health, Monster, MonsterStatus, read_monsters};
+pub use parts::{Part, PartKind};
 pub use player::{Weapon, read_player_count, read_weapon};
 pub use process::{AttachError, GameProcess};
 pub use quest::{QuestSnapshot, QuestState, read_quest, read_quest_targets};

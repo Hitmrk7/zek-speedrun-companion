@@ -3,6 +3,7 @@
 Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'interface est en anglais.
 
 - **Overlay** : temps à 75 %, 50 %, 25 % et à la fin, comparés au record, avec l'avance ou le retard en direct.
+- **Barre de vie des monstres** : PV, seuil de capture, endurance, rage, faiblesses, altérations et parties.
 - **Journal** : toutes les runs, filtrées par monstre, quête, arme, nombre de joueurs et résultat.
 - **Fiche de run** : temps, équipement, jewels et skills, comparés à une autre run.
 
@@ -17,7 +18,7 @@ Le logiciel cherche les mises à jour à l'ouverture et demande avant d'installe
 ## Ce que fait le logiciel, et ce qu'il ne fait pas
 
 - Il **lit** la mémoire du jeu, avec les droits minimaux de lecture. Il n'écrit rien, n'injecte rien et ne modifie aucun fichier du jeu.
-- Il lit les PV des monstres, que le jeu garde chiffrés, comme le fait HunterPie.
+- Il lit les PV des monstres et la vie de leurs parties, que le jeu garde chiffrés, comme le fait HunterPie.
 - Il ne lit pas les données des autres joueurs, à part leur nombre.
 - Il ne se connecte qu'à GitHub, pour les mises à jour. Les runs restent sur le PC.
 - Il ne marche qu'avec les versions du jeu qu'il connaît. Après une mise à jour du jeu, il faut attendre une nouvelle version du logiciel.

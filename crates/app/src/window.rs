@@ -1,5 +1,5 @@
-//! Les deux fenêtres. L'overlay est une fenêtre Windows normale, posée au-dessus du jeu :
-//! rien n'est ajouté dans le jeu.
+//! La fenêtre principale et les deux éléments posés sur le jeu : le chrono et la barre de vie.
+//! Ce sont des fenêtres Windows normales, au-dessus du jeu : rien n'est ajouté dans le jeu.
 
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -12,6 +12,7 @@ use tauri::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
 
+use crate::store::Settings;
 use crate::{App, lock};
 
 pub const TITLE: &str = "Zek Speedrun Companion";
@@ -20,6 +21,62 @@ const WIDTH: f64 = 404.0 + 2.0 * MARGIN;
 const HEIGHT: f64 = 334.0 + 2.0 * MARGIN;
 const COMPACT_HEIGHT: f64 = 94.0 + 2.0 * MARGIN;
 const MARGIN: f64 = 16.0;
+/// Barre de vie : la largeur vient du thème HunterPie de l'utilisateur, la hauteur laisse la place
+/// aux 31 parties de Nu Udra et à deux lignes d'altérations.
+const BAR_WIDTH: f64 = 600.0 + 2.0 * MARGIN;
+const BAR_HEIGHT: f64 = 728.0 + 2.0 * MARGIN;
+/// Bord gauche de la barre dans le même HunterPie, sur un écran de 2560 pixels.
+const BAR_LEFT: f64 = 828.0 / 2560.0;
+
+/// Un élément posé sur le jeu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Overlay {
+    Timer,
+    Monsters,
+}
+
+impl Overlay {
+    pub const ALL: [Self; 2] = [Self::Timer, Self::Monsters];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Timer => "overlay",
+            Self::Monsters => "monsters",
+        }
+    }
+
+    pub fn of(window: &WebviewWindow) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|overlay| overlay.label() == window.label())
+    }
+
+    fn is_enabled(self, settings: &Settings) -> bool {
+        match self {
+            Self::Timer => settings.overlay,
+            Self::Monsters => settings.monsters,
+        }
+    }
+
+    /// Position choisie à la main.
+    pub fn position(self, settings: &mut Settings) -> &mut Option<(i32, i32)> {
+        match self {
+            Self::Timer => &mut settings.position,
+            Self::Monsters => &mut settings.monsters_position,
+        }
+    }
+
+    /// Taille sur un écran 1440p.
+    fn size(self, settings: &Settings) -> (f64, f64) {
+        let (width, height, scale) = match self {
+            Self::Timer if settings.compact => (WIDTH, COMPACT_HEIGHT, settings.scale),
+            Self::Timer => (WIDTH, HEIGHT, settings.scale),
+            Self::Monsters => (BAR_WIDTH, BAR_HEIGHT, settings.monsters_scale),
+        };
+        (width * scale, height * scale)
+    }
+}
 
 /// L'overlay garde la même place à l'écran en 1080p, 1440p et 4K. La maquette est en 1440p.
 /// En 1080p, 85 % au minimum : le texte serait trop petit. En dessous, il suit l'écran.
@@ -118,10 +175,22 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         _ => {}
     });
 
-    let overlay = build(|| {
-        WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
-            .title("Zek Speedrun Overlay")
-            .inner_size(WIDTH, HEIGHT)
+    for overlay in Overlay::ALL {
+        create_overlay(app, overlay)?;
+    }
+    Ok(())
+}
+
+fn create_overlay(app: &AppHandle, overlay: Overlay) -> tauri::Result<()> {
+    let (page, title) = match overlay {
+        Overlay::Timer => ("overlay.html", "Zek Speedrun Overlay"),
+        Overlay::Monsters => ("monsters.html", "Zek Speedrun Monsters"),
+    };
+    let (width, height) = overlay.size(&Settings::default());
+    let window = build(|| {
+        WebviewWindowBuilder::new(app, overlay.label(), WebviewUrl::App(page.into()))
+            .title(title)
+            .inner_size(width, height)
             .transparent(true)
             .decorations(false)
             .shadow(false)
@@ -132,22 +201,22 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             .focusable(false)
     })?;
     let handle = app.clone();
-    overlay.on_window_event(move |event| {
+    window.on_window_event(move |event| {
         if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             return;
         }
-        let Some(layout) = layout(&handle) else {
+        let Some(layout) = layout(&handle, overlay) else {
             return;
         };
         if let WindowEvent::Moved(position) = event
             && !layout.stretched
-            && handle.state::<App>().moving.load(Ordering::Relaxed)
+            && *lock(&handle.state::<App>().moving) == Some(overlay)
         {
-            choose_position(&handle, position.x, position.y);
+            choose_position(&handle, overlay, position.x, position.y);
         }
-        let _ = handle.emit_to("overlay", "layout", layout);
+        let _ = handle.emit_to(overlay.label(), "layout", layout);
     });
-    apply(app)
+    apply(app, overlay)
 }
 
 /// Juste après une fermeture, WebView2 peut être encore occupé : on réessaie quelques secondes.
@@ -163,9 +232,9 @@ fn build<'a>(
     builder().build()
 }
 
-/// Où dessiner l'overlay dans sa fenêtre, selon la taille que Windows lui a vraiment donnée.
-pub fn layout(app: &AppHandle) -> Option<Layout> {
-    let window = overlay(app)?;
+/// Où dessiner l'élément dans sa fenêtre, selon la taille que Windows lui a vraiment donnée.
+pub fn layout(app: &AppHandle, overlay: Overlay) -> Option<Layout> {
+    let window = app.get_webview_window(overlay.label())?;
     let (position, size) = (window.outer_position().ok()?, window.inner_size().ok()?);
     let actual = Place {
         x: position.x,
@@ -173,85 +242,78 @@ pub fn layout(app: &AppHandle) -> Option<Layout> {
         width: size.width,
         height: size.height,
     };
-    let wanted = *lock(&app.state::<App>().place);
+    let wanted = lock(&app.state::<App>().places)[overlay as usize];
     Some(layout_in(wanted, actual))
 }
 
-fn choose_position(app: &AppHandle, x: i32, y: i32) {
+fn choose_position(app: &AppHandle, overlay: Overlay, x: i32, y: i32) {
     let state = app.state::<App>();
     {
-        let mut place = lock(&state.place);
+        let place = &mut lock(&state.places)[overlay as usize];
         (place.x, place.y) = (x, y);
     }
-    lock(&state.settings).position = Some((x, y));
+    *overlay.position(&mut lock(&state.settings)) = Some((x, y));
 }
 
-/// Déplace l'overlay au doigt, ou dans une fenêtre étirée que Windows ne laisse pas bouger.
-pub fn shift(app: &AppHandle, dx: i32, dy: i32) -> tauri::Result<()> {
-    let (Some(window), Some(before)) = (overlay(app), layout(app)) else {
+/// Déplace l'élément au doigt, ou dans une fenêtre étirée que Windows ne laisse pas bouger.
+pub fn shift(app: &AppHandle, overlay: Overlay, dx: i32, dy: i32) -> tauri::Result<()> {
+    let window = app.get_webview_window(overlay.label());
+    let (Some(window), Some(before)) = (window, layout(app, overlay)) else {
         return Ok(());
     };
-    let place = *lock(&app.state::<App>().place);
-    choose_position(app, place.x + dx, place.y + dy);
+    let place = lock(&app.state::<App>().places)[overlay as usize];
+    let (x, y) = (place.x + dx, place.y + dy);
+    choose_position(app, overlay, x, y);
     if !before.stretched {
-        window.set_position(PhysicalPosition::new(place.x + dx, place.y + dy))?;
+        window.set_position(PhysicalPosition::new(x, y))?;
     }
-    if let Some(layout) = layout(app) {
-        app.emit_to("overlay", "layout", layout)?;
+    if let Some(layout) = layout(app, overlay) {
+        app.emit_to(overlay.label(), "layout", layout)?;
     }
     Ok(())
 }
 
-fn overlay(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window("overlay")
-}
-
-/// Une run est en cours ou son résultat est encore affiché.
-pub fn set_active(app: &AppHandle, active: bool) {
-    app.state::<App>()
-        .overlay_active
-        .store(active, Ordering::Relaxed);
+/// Il y a quelque chose à montrer : une run ou son résultat, ou un monstre.
+pub fn set_active(app: &AppHandle, overlay: Overlay, active: bool) {
+    app.state::<App>().active[overlay as usize].store(active, Ordering::Relaxed);
     // Le jeu a pu changer la résolution de l'écran depuis l'ouverture du logiciel.
-    if active && apply(app).is_ok() {
+    if active && apply(app, overlay).is_ok() {
         return;
     }
-    if let Some(window) = overlay(app) {
-        refresh_visibility(app, &window);
+    if let Some(window) = app.get_webview_window(overlay.label()) {
+        refresh_visibility(app, overlay, &window);
     }
 }
 
 /// Applique les réglages : taille, position, clics.
-pub fn apply(app: &AppHandle) -> tauri::Result<()> {
-    let Some(window) = overlay(app) else {
+pub fn apply(app: &AppHandle, overlay: Overlay) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(overlay.label()) else {
         return Ok(());
     };
     let state = app.state::<App>();
-    let settings = lock(&state.settings).clone();
-    let height = if settings.compact {
-        COMPACT_HEIGHT
-    } else {
-        HEIGHT
-    };
-    let moving = state.moving.load(Ordering::Relaxed);
+    let mut settings = lock(&state.settings).clone();
+    let (width, height) = overlay.size(&settings);
+    let chosen = *overlay.position(&mut settings);
+    let moving = *lock(&state.moving) == Some(overlay);
     let monitor = if moving {
         window.current_monitor()?
     } else {
-        chosen_monitor(&window, settings.position)?
+        chosen_monitor(&window, chosen)?
     };
     let factor = monitor
         .as_ref()
         .map_or(1.0, |monitor| overlay_factor(monitor.size().height));
     let size = PhysicalSize::new(
-        (WIDTH * settings.scale * factor).round() as u32,
-        (height * settings.scale * factor).round() as u32,
+        (width * factor).round() as u32,
+        (height * factor).round() as u32,
     );
     let position = if moving {
-        let place = lock(&state.place);
+        let place = lock(&state.places)[overlay as usize];
         PhysicalPosition::new(place.x, place.y)
     } else {
-        position(monitor.as_ref(), settings.position, size.width)
+        position(monitor.as_ref(), overlay, chosen, size.width)
     };
-    *lock(&state.place) = Place {
+    lock(&state.places)[overlay as usize] = Place {
         x: position.x,
         y: position.y,
         width: size.width,
@@ -260,12 +322,12 @@ pub fn apply(app: &AppHandle) -> tauri::Result<()> {
     // La position d'abord : en changeant d'écran, Windows peut changer la taille.
     window.set_position(position)?;
     window.set_size(size)?;
-    if let Some(layout) = layout(app) {
-        app.emit_to("overlay", "layout", layout)?;
+    if let Some(layout) = layout(app, overlay) {
+        app.emit_to(overlay.label(), "layout", layout)?;
     }
     // Hors déplacement, la souris passe à travers et reste dans le jeu.
     window.set_ignore_cursor_events(!moving)?;
-    refresh_visibility(app, &window);
+    refresh_visibility(app, overlay, &window);
     Ok(())
 }
 
@@ -294,9 +356,11 @@ fn contains(monitor: &Monitor, x: i32, y: i32) -> bool {
     inside(x, origin.x, size.width) && inside(y, origin.y, size.height)
 }
 
-/// La position choisie si elle est encore sur un écran, sinon en haut à droite.
+/// La position choisie si elle est encore sur un écran. Sinon, le chrono est en haut à droite et la
+/// barre de vie en haut, à la même place que dans le HunterPie de l'utilisateur.
 fn position(
     monitor: Option<&Monitor>,
+    overlay: Overlay,
     chosen: Option<(i32, i32)>,
     width: u32,
 ) -> PhysicalPosition<i32> {
@@ -306,8 +370,14 @@ fn position(
     if let Some((x, y)) = chosen.filter(|(x, y)| contains(monitor, *x, *y)) {
         return PhysicalPosition::new(x, y);
     }
-    let margin = (12.0 * overlay_factor(monitor.size().height)) as i32;
     let origin = monitor.position();
+    if overlay == Overlay::Monsters {
+        // La marge de l'ombre dépasse en haut de l'écran.
+        let margin = (f64::from(width) * MARGIN / BAR_WIDTH).round() as i32;
+        let left = (f64::from(monitor.size().width) * BAR_LEFT).round() as i32;
+        return PhysicalPosition::new(origin.x + left - margin, origin.y - margin);
+    }
+    let margin = (12.0 * overlay_factor(monitor.size().height)) as i32;
     PhysicalPosition::new(
         origin.x + monitor.size().width as i32 - width as i32 - margin,
         origin.y + margin,
@@ -315,11 +385,11 @@ fn position(
 }
 
 /// Affiche sans activer : l'overlay ne doit jamais prendre le clavier au jeu.
-fn refresh_visibility(app: &AppHandle, window: &WebviewWindow) {
+fn refresh_visibility(app: &AppHandle, overlay: Overlay, window: &WebviewWindow) {
     let state = app.state::<App>();
-    let moving = state.moving.load(Ordering::Relaxed);
-    let active = state.overlay_active.load(Ordering::Relaxed);
-    let visible = moving || (active && lock(&state.settings).overlay);
+    let moving = *lock(&state.moving) == Some(overlay);
+    let active = state.active[overlay as usize].load(Ordering::Relaxed);
+    let visible = moving || (active && overlay.is_enabled(&lock(&state.settings)));
     if let Ok(handle) = window.hwnd() {
         let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         // SAFETY: fenêtre de ce programme ; un handle périmé fait seulement échouer l'appel.
@@ -344,6 +414,10 @@ mod tests {
         ] {
             let share = WIDTH * overlay_factor(height) / width;
             assert!((0.16..0.22).contains(&share), "{height} : {share}");
+            // La barre de vie aussi, et elle tient entre son bord gauche et le chrono.
+            let bar = BAR_WIDTH * overlay_factor(height) / width;
+            assert!((0.23..0.32).contains(&bar), "{height} : {bar}");
+            assert!(BAR_LEFT + bar + share < 1.0, "{height}");
         }
         // Le zoom de Windows ne s'ajoute pas au nôtre.
         let zoom = |width: f64, height: u32, scale: f64| {

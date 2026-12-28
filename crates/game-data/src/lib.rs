@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use game_reader::{EquipSlot, Equipment, EquippedItem, Weapon};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Niveau de chaque skill, par identifiant de la base.
 type Skills = BTreeMap<String, u32>;
@@ -47,6 +47,53 @@ struct Monster {
 struct Variant {
     kind: String,
     name: String,
+}
+
+/// Ce que la barre de vie montre d'une espèce.
+#[derive(Debug, Deserialize)]
+pub struct MonsterTraits {
+    number: i32,
+    crowns: Option<CrownSizes>,
+    pub capturable: bool,
+    pub types: Vec<String>,
+    pub weaknesses: Vec<String>,
+    /// Nom de chaque partie, dans l'ordre du jeu. `None` : partie inconnue.
+    pub parts: Vec<Option<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CrownSizes {
+    gold: i16,
+    silver: i16,
+    mini: i16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Crown {
+    Gold,
+    Silver,
+    Mini,
+}
+
+impl MonsterTraits {
+    /// Couronne pour cette taille, en pourcentage de la taille normale.
+    pub fn crown(&self, size: i16) -> Option<Crown> {
+        let sizes = self.crowns.as_ref()?;
+        match size {
+            _ if size >= sizes.gold => Some(Crown::Gold),
+            _ if size >= sizes.silver => Some(Crown::Silver),
+            _ if size <= sizes.mini => Some(Crown::Mini),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AilmentData {
+    number: i32,
+    name: String,
+    color: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -114,6 +161,8 @@ pub struct Database {
     artian_skills: Vec<ArtianSkills>,
     skills: Vec<Skill>,
     monsters: Vec<Monster>,
+    traits: Vec<MonsterTraits>,
+    ailments: Vec<AilmentData>,
     quests: Vec<Quest>,
     weapons: Vec<WeaponData>,
     armors: Vec<Armor>,
@@ -207,6 +256,8 @@ impl Database {
             artian_skills: table!("artian_skills")?,
             skills: table!("skills")?,
             monsters: table!("monsters")?,
+            traits: table!("monster_traits")?,
+            ailments: table!("ailments")?,
             quests: table!("quests")?,
             weapons: table!("weapons")?,
             armors: table!("armors")?,
@@ -238,6 +289,16 @@ impl Database {
         };
         let variant = monster.variants.iter().find(|variant| variant.kind == kind);
         Some(variant.map_or(&monster.name, |variant| &variant.name))
+    }
+
+    pub fn monster_traits(&self, number: i32) -> Option<&MonsterTraits> {
+        self.traits.iter().find(|it| it.number == number)
+    }
+
+    /// Nom et couleur d'une altération.
+    pub fn ailment(&self, number: i32) -> Option<(&str, &str)> {
+        let ailment = self.ailments.iter().find(|it| it.number == number)?;
+        Some((&ailment.name, &ailment.color))
     }
 
     pub fn jewel(&self, number: i16) -> Option<&str> {
@@ -518,6 +579,21 @@ mod tests {
         assert_eq!(database.monster(16, 1, 1), Some("Tempered Doshaguma"));
         assert_eq!(database.monster(16, 1, 0), Some("Alpha Doshaguma"));
         assert_eq!(database.monster(9_999, 0, 0), None);
+    }
+
+    #[test]
+    fn the_hp_bar_data_is_complete() {
+        let database = Database::load().unwrap();
+        for traits in &database.traits {
+            assert!(!traits.weaknesses.is_empty(), "{}", traits.number);
+        }
+        let ajarakan = database.monster_traits(26).unwrap();
+        assert!(ajarakan.capturable);
+        assert_eq!(ajarakan.crown(100), None);
+        assert_eq!(ajarakan.crown(130), Some(Crown::Gold));
+        assert_eq!(ajarakan.crown(50), Some(Crown::Mini));
+        assert_eq!(database.ailment(3), Some(("Poison", "poison")));
+        assert_eq!(database.ailment(2), None);
     }
 
     #[test]

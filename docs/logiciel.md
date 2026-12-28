@@ -29,13 +29,27 @@ Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre de
 - Plusieurs monstres : les paliers sont ceux du premier encore vivant.
 - Si le jeu est en plein écran exclusif, Windows peut le cacher : il faut alors le mode fenêtré sans bordure.
 
+## Barre de vie des monstres
+
+Reprise du thème HunterPie de l'utilisateur (« Mon Thème DPS ») : mêmes tailles, couleurs, police et règles d'affichage. Les textes sont en anglais.
+
+- **Monstre verrouillé avec la caméra** : grande barre. **Sans verrouillage** : une petite carte par monstre vivant, comme dans HunterPie.
+- **Capture** : repère blanc « capture » au seuil, puis vert « capturable! » quand le monstre passe dessous. Pas de repère pour un monstre qui ne se capture jamais.
+- La barre est orange sous 50 % et rouge sombre sous 30 %.
+- Une altération disparaît 15 secondes après son dernier changement. Celles dont HunterPie ne connaît pas le nom ne sont pas montrées.
+- Elle s'affiche dès qu'un grand monstre est présent, même hors quête. Taille, position et affichage se règlent dans « Overlay », à part du chrono.
+- **Parties** : barre bleue = avant le prochain vacillement, orange = avant la casse, rouge = avant la coupe. « ×2 » compte les casses, ou les vacillements. Toutes les parties s'affichent 15 secondes à l'arrivée du monstre, puis seulement celles qui viennent d'être touchées.
+- Les parties que HunterPie ne sait pas nommer ne sont pas montrées.
+
+Endurance, rage, capture, taille, altérations et ciblage sont lus en clair (`crates/game-reader/src/details.rs`). La vie des parties est chiffrée comme les PV, et lue avec l'accord de l'utilisateur (`parts.rs`). Faiblesses, types, tailles des couronnes et noms des parties viennent de HunterPie : `tools/monster-bar/make.py`.
+
 ## Écrans
 
 Le visuel vient du logo et de l'animation d'ouverture : encre noire, blanc cassé, une touche de rouge, formes en biais. Sur la fiche d'une run, « Back », la touche Échap ou le bouton retour de la souris ramènent à la liste.
 
-L'overlay et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille de l'overlay s'ajoute à cette adaptation.
+L'overlay, la barre de vie et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille s'ajoute à cette adaptation.
 
-Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. L'overlay garde alors sa taille et sa place, le reste de sa fenêtre est transparent. Pour le déplacer : « Move overlay », puis glisse-le à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
+Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. Le chrono et la barre de vie gardent alors leur taille et leur place, le reste de leur fenêtre est transparent. Pour les déplacer : « Move timer » ou « Move bar », puis glisse à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
 
 ## Où sont les données
 
@@ -58,4 +72,5 @@ La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (a
 ## État au 28 décembre 2026
 
 - **Testé avec une fausse chasse** : liste, filtres, tri, fiche, comparaison, note, overlay dans ses quatre couleurs, mode compact, déplacement, réouverture. L'overlay laisse passer la souris et ne prend pas le clavier.
+- **Barre de vie** : comparée à un aperçu dessiné par le vrai HunterPie avec le même thème, et testée avec une fausse chasse. **Pas encore testée en jeu** : endurance, rage, capture, taille, altérations, parties et ciblage sont lus comme HunterPie, mais n'ont pas été comparés à lui.
 - **Pas encore testé** : l'overlay au-dessus du jeu, une vraie chasse enregistrée par ce logiciel, une quête à plusieurs monstres.

@@ -43,6 +43,12 @@ pub trait Memory {
         self.read(address, &mut bytes)?;
         Ok(i32::from_le_bytes(bytes))
     }
+
+    fn read_f32(&self, address: u64) -> Result<f32, ReadError> {
+        let mut bytes = [0; 4];
+        self.read(address, &mut bytes)?;
+        Ok(f32::from_le_bytes(bytes))
+    }
 }
 
 #[cfg(test)]

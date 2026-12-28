@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use game_reader::{
-    Clock, Health, Monster, MonsterStatus, Observation, QuestSnapshot, QuestState, RunTracker,
-    Weapon,
+    Ailment, Clock, Gauge, Health, Monster, MonsterDetails, MonsterStatus, Observation, Part,
+    PartKind, QuestSnapshot, QuestState, RunTracker, Weapon,
 };
 
 use crate::recorder::Recorder;
@@ -47,27 +47,111 @@ pub fn run(mut recorder: Recorder) {
                 raw_codes: None,
             },
             targets: vec![1],
-            monsters: vec![Monster {
-                address: 1,
-                id: 26,
-                role_id: 0,
-                legendary_id: 0,
-                target_key: Some(1),
-                health: Some(Health {
-                    current,
-                    max: 7_389.2,
-                }),
-                status: Some(if progress < 1.0 {
-                    MonsterStatus::Alive
-                } else {
-                    MonsterStatus::Dead
-                }),
-            }],
+            monsters: vec![
+                Monster {
+                    address: 1,
+                    id: 26,
+                    role_id: 0,
+                    legendary_id: 0,
+                    target_key: Some(1),
+                    health: Some(Health {
+                        current,
+                        max: 7_389.2,
+                    }),
+                    status: Some(if progress < 1.0 {
+                        MonsterStatus::Alive
+                    } else {
+                        MonsterStatus::Dead
+                    }),
+                },
+                Monster {
+                    address: 2,
+                    id: 5,
+                    role_id: 0,
+                    legendary_id: 1,
+                    target_key: Some(2),
+                    health: Some(Health {
+                        current: 9_500.0,
+                        max: 10_000.0,
+                    }),
+                    status: Some(MonsterStatus::Alive),
+                },
+            ],
             weapon: Some(Weapon::DualBlades),
             players: Some(1),
             equipment: None,
         };
         recorder.tick(&mut tracker, &seen, Clock::now());
+        recorder.draw_bar(&seen.monsters, |_| {
+            vec![
+                details(progress),
+                MonsterDetails {
+                    size: Some(120),
+                    ..MonsterDetails::default()
+                },
+            ]
+        });
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Le joueur verrouille le monstre au bout d'un moment, puis le monstre s'énerve.
+fn details(progress: f32) -> MonsterDetails {
+    let gauge = |current, max| Some(Gauge { current, max });
+    let rage = 60.0 * (0.75 - progress) / 0.35;
+    let enraged = (0.0..60.0).contains(&rage);
+    let ailment = |id, buildup| Ailment {
+        id,
+        active: false,
+        buildup: gauge(buildup, 100.0),
+        timer: None,
+    };
+    MonsterDetails {
+        targeted: progress > 0.1,
+        stamina: gauge(100.0 - 60.0 * progress.clamp(0.0, 1.0), 100.0),
+        enrage: Some(Ailment {
+            id: 0,
+            active: enraged,
+            buildup: None,
+            timer: enraged.then_some(Gauge {
+                current: rage,
+                max: 60.0,
+            }),
+        }),
+        capture: Some(0.2),
+        size: Some(125),
+        ailments: vec![
+            ailment(3, (150.0 * progress).clamp(0.0, 100.0)),
+            ailment(5, if progress > 0.3 { 33.0 } else { 0.0 }),
+        ],
+        parts: Some(parts(progress)),
+    }
+}
+
+/// Une partie sur trois se casse, l'avant-dernière se tranche.
+fn parts(progress: f32) -> Vec<Part> {
+    (0..12)
+        .map(|index| {
+            let left = (1.0 - progress * (1.0 + index as f32 / 6.0)).clamp(0.0, 1.0);
+            let gauge = |max: f32| {
+                Some(Gauge {
+                    current: max * left,
+                    max,
+                })
+            };
+            let kind = match index {
+                11 => PartKind::Severable,
+                _ if index % 3 == 0 => PartKind::Breakable,
+                _ => PartKind::Flinch,
+            };
+            let done = kind != PartKind::Flinch && left <= 0.0;
+            Part {
+                kind,
+                count: i32::from(done),
+                flinch: gauge(300.0),
+                damage: (kind != PartKind::Flinch).then(|| gauge(1_800.0)).flatten(),
+                done,
+            }
+        })
+        .collect()
 }

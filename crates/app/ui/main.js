@@ -87,13 +87,17 @@ function showStatus({ text, recording, error }) {
 }
 
 // Overlay settings
-let moving = false;
+let moving = null;
+const MOVE = { timer: ['move', 'Move timer'], monsters: ['move-monsters', 'Move bar'] };
 
 function showSettings(settings) {
   $('set-overlay').checked = settings.overlay;
   $('set-compact').checked = settings.compact;
   $('set-scale').value = settings.scale;
   $('scale-value').textContent = `${Math.round(settings.scale * 100)}%`;
+  $('set-monsters').checked = settings.monsters;
+  $('set-monsters-scale').value = settings.monsters_scale;
+  $('monsters-scale-value').textContent = `${Math.round(settings.monsters_scale * 100)}%`;
 }
 
 function saveSettings() {
@@ -101,13 +105,17 @@ function saveSettings() {
     overlay: $('set-overlay').checked,
     compact: $('set-compact').checked,
     scale: Number($('set-scale').value),
+    monsters: $('set-monsters').checked,
+    monstersScale: Number($('set-monsters-scale').value),
   }).catch(showError);
 }
 
 function showMoving(value) {
   moving = value;
-  $('move').textContent = moving ? 'Done' : 'Move overlay';
-  $('move').classList.toggle('primary', moving);
+  for (const [name, [id, label]] of Object.entries(MOVE)) {
+    $(id).textContent = moving === name ? 'Done' : label;
+    $(id).classList.toggle('primary', moving === name);
+  }
   $('move-help').hidden = !moving;
 }
 
@@ -116,13 +124,18 @@ $('overlay-button').addEventListener('click', () => {
   const panel = $('overlay-panel');
   panel.hidden = !panel.hidden;
   $('overlay-button').setAttribute('aria-expanded', String(!panel.hidden));
-  if (panel.hidden && moving) invoke('move_overlay', { moving: false }).catch(showError);
+  if (panel.hidden && moving) invoke('move_overlay', { moving: null }).catch(showError);
 });
 $('set-overlay').addEventListener('change', saveSettings);
 $('set-compact').addEventListener('change', saveSettings);
 $('set-scale').addEventListener('input', saveSettings);
-$('move').addEventListener('click', () => invoke('move_overlay', { moving: !moving }).catch(showError));
-$('reset').addEventListener('click', () => invoke('reset_overlay_position').catch(showError));
+$('set-monsters').addEventListener('change', saveSettings);
+$('set-monsters-scale').addEventListener('input', saveSettings);
+for (const [name, [id]] of Object.entries(MOVE)) {
+  $(id).addEventListener('click', () => invoke('move_overlay', { moving: moving === name ? null : name }).catch(showError));
+}
+$('reset').addEventListener('click', () => invoke('reset_overlay_position', { overlay: 'timer' }).catch(showError));
+$('reset-monsters').addEventListener('click', () => invoke('reset_overlay_position', { overlay: 'monsters' }).catch(showError));
 
 listen('status', ({ payload }) => showStatus(payload));
 listen('settings', ({ payload }) => showSettings(payload));

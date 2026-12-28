@@ -4,19 +4,23 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use game_reader::{
-    AttachError, Clock, GameProcess, GameReader, Journal, Observation, QuestState, RunEvent,
-    RunTracker, SavedRun,
+    AttachError, Clock, GameProcess, GameReader, Journal, Monster, MonsterDetails, Observation,
+    QuestState, RunEvent, RunTracker, SavedRun,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::bar::{BarTracker, BarView};
 use crate::overlay::{OverlayView, overlay_view};
-use crate::{App, lock, window};
+use crate::window::{self, Overlay};
+use crate::{App, lock};
 
 /// Lecture rapide pour des paliers précis, affichage moins souvent.
 const READ_EVERY: Duration = Duration::from_millis(20);
 const DRAW_EVERY: Duration = Duration::from_millis(50);
 const RETRY: Duration = Duration::from_secs(1);
+/// Une lecture ratée ne doit pas faire clignoter la barre de vie.
+const KEEP_BAR: Duration = Duration::from_millis(500);
 /// Le résultat reste affiché après la quête.
 const KEEP_RESULT: Duration = Duration::from_secs(30);
 
@@ -34,6 +38,10 @@ pub struct Recorder {
     result_until: Option<Instant>,
     last_draw: Option<Instant>,
     last_view: Option<OverlayView>,
+    bar: BarTracker,
+    last_bar_draw: Option<Instant>,
+    last_bar: Option<BarView>,
+    bar_until: Option<Instant>,
 }
 
 impl Recorder {
@@ -44,6 +52,10 @@ impl Recorder {
             result_until: None,
             last_draw: None,
             last_view: None,
+            bar: BarTracker::default(),
+            last_bar_draw: None,
+            last_bar: None,
+            bar_until: None,
         }
     }
 
@@ -82,11 +94,53 @@ impl Recorder {
             let started = Instant::now();
             let (seen, _) = reader.observe();
             self.tick(&mut tracker, &seen, Clock::now());
+            self.draw_bar(&seen.monsters, |monsters| reader.details(monsters));
             thread::sleep(READ_EVERY.saturating_sub(started.elapsed()));
         }
         for event in tracker.interrupt() {
             self.record(event, Clock::now(), None);
         }
+        self.show_bar(None);
+    }
+
+    /// Barre de vie des monstres. `details` n'est lu que lorsqu'il faut dessiner.
+    pub fn draw_bar(
+        &mut self,
+        monsters: &[Monster],
+        details: impl FnOnce(&[Monster]) -> Vec<MonsterDetails>,
+    ) {
+        let now = Instant::now();
+        if self
+            .last_bar_draw
+            .is_some_and(|last| now - last < DRAW_EVERY)
+        {
+            return;
+        }
+        self.last_bar_draw = Some(now);
+        let view = {
+            let state = self.app.state::<App>();
+            self.bar
+                .update(now, &state.database, monsters, &details(monsters))
+        };
+        if view.is_some() {
+            self.bar_until = Some(now + KEEP_BAR);
+        } else if self.bar_until.is_some_and(|until| now < until) {
+            return;
+        }
+        self.show_bar(view);
+    }
+
+    fn show_bar(&mut self, view: Option<BarView>) {
+        if self.last_bar == view {
+            return;
+        }
+        if let Some(view) = &view {
+            let _ = self.app.emit_to("monsters", "monsters", view);
+        }
+        if self.last_bar.is_some() != view.is_some() {
+            window::set_active(&self.app, Overlay::Monsters, view.is_some());
+        }
+        self.last_bar = view;
     }
 
     pub fn tick(&mut self, tracker: &mut RunTracker, seen: &Observation, clock: Clock) {
@@ -154,7 +208,7 @@ impl Recorder {
         }
         let _ = self.app.emit_to("overlay", "overlay", &view);
         if self.last_view.is_none() {
-            window::set_active(&self.app, true);
+            window::set_active(&self.app, Overlay::Timer, true);
         }
         self.last_view = Some(view);
     }
@@ -164,7 +218,7 @@ impl Recorder {
             .result_until
             .is_none_or(|until| Instant::now() >= until);
         if expired && self.last_view.take().is_some() {
-            window::set_active(&self.app, false);
+            window::set_active(&self.app, Overlay::Timer, false);
         }
     }
 

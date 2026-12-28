@@ -9,6 +9,8 @@ Ce qui suit vient de la **lecture du code**. Les vérifications en jeu sont dans
 | Monstre : identifiant, rôle, niveau (tempered, arch-tempered) | oui | en clair |
 | Monstre : mort (action 0) ou capture (action 10) | oui | en clair |
 | **PV actuels et PV max** | oui | **chiffrés** |
+| Endurance, rage, seuil de capture, taille, altérations, ciblage | oui | en clair |
+| **Vie des parties du monstre** | oui | **chiffrée** |
 | Type d'arme | oui | en clair |
 | Nombre de joueurs | oui, via la liste du groupe | en clair |
 | Armes exactes, armures, charm | non : un tableau `Gear` de 6 nombres est déclaré, mais jamais utilisé | sens inconnu |
@@ -27,7 +29,7 @@ HunterPie ouvre toutefois le jeu avec tous les droits (`PROCESS_ALL_ACCESS`). No
 
 Le jeu stocke les PV sous une forme brouillée (une étape d'AES). HunterPie lit deux clés dans la mémoire du jeu (`Encryption::Key` et `Encryption::Round`), puis refait le calcul inverse de son côté, sans rien modifier dans le jeu.
 
-La règle de sécurité n° 4 interdit de contourner un chiffrement. L'utilisateur a accordé une exception le 28 décembre 2026, **limitée aux PV actuels et max des monstres**, en lecture seule. Le calcul est dans `crates/game-reader/src/crypto.rs`. Il est testé avec des valeurs simulées et lors d'une première chasse (voir `docs/tests-en-jeu.md`).
+La règle de sécurité n° 4 interdit de contourner un chiffrement. L'utilisateur a accordé une exception le 28 décembre 2026, **limitée aux PV actuels et max des monstres**, en lecture seule, puis l'a étendue le même jour à la vie de leurs parties. Les clés et le calcul sont les mêmes. Le calcul est dans `crates/game-reader/src/crypto.rs`. Il est testé avec des valeurs simulées et lors d'une première chasse (voir `docs/tests-en-jeu.md`).
 
 Autre source examinée : les dégâts infligés sont lus en clair, mais ils ne remplacent pas les PV. Les PV max restent chiffrés, et les dégâts des compagnons ou de l'environnement manqueraient.
 

@@ -116,7 +116,7 @@ pub struct RunDetails {
     pub note: String,
 }
 
-fn or_number(name: Option<&str>, number: i32) -> String {
+pub fn or_number(name: Option<&str>, number: i32) -> String {
     name.map_or_else(|| format!("Unknown #{number}"), str::to_owned)
 }
 

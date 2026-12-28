@@ -1,4 +1,5 @@
 import { DASH, diff, h, time } from './format.js';
+import { placeOverlay } from './place.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -58,51 +59,7 @@ function applySettings(settings) {
   draw();
 }
 
-// The app decides the size and place on the screen, in screen pixels. Windows may stretch the
-// window over the whole screen, as on handhelds: the content must not grow with it.
-let layout = null;
-function fit() {
-  if (!layout) return;
-  const ratio = window.devicePixelRatio;
-  const zoom = layout.width / 436 / ratio;
-  document.documentElement.style.zoom = zoom;
-  document.body.style.translate = `${layout.x / ratio / zoom}px ${layout.y / ratio / zoom}px`;
-}
-function applyLayout(next) {
-  layout = next;
-  fit();
-}
-window.addEventListener('resize', fit);
-
-// A mouse moves the window itself. A finger, or a stretched window, moves the content.
-let drag = null;
-document.addEventListener('mousedown', () => { if (moving && !layout?.stretched) invoke('drag_overlay'); });
-document.addEventListener('pointerdown', (event) => {
-  if (!moving || (!layout?.stretched && event.pointerType === 'mouse')) return;
-  event.preventDefault();
-  document.body.setPointerCapture(event.pointerId);
-  drag = { x: event.screenX, y: event.screenY };
-});
-document.addEventListener('pointermove', (event) => {
-  if (!drag) return;
-  const ratio = window.devicePixelRatio;
-  const dx = Math.round((event.screenX - drag.x) * ratio);
-  const dy = Math.round((event.screenY - drag.y) * ratio);
-  if (!dx && !dy) return;
-  drag = { x: drag.x + dx / ratio, y: drag.y + dy / ratio };
-  invoke('shift_overlay', { dx, dy });
-});
-for (const name of ['pointerup', 'pointercancel']) {
-  document.addEventListener(name, () => {
-    if (!drag) return;
-    drag = null;
-    // Stretched, the overlay hides the Done button: letting go is enough.
-    if (layout?.stretched) invoke('move_overlay', { moving: false });
-  });
-}
 listen('overlay', ({ payload }) => { view = payload; draw(); });
-listen('layout', ({ payload }) => applyLayout(payload));
 listen('settings', ({ payload }) => applySettings(payload));
-listen('moving', ({ payload }) => { moving = payload; draw(); });
+placeOverlay('timer', 436, (value) => { moving = value; draw(); });
 invoke('current_settings').then(applySettings);
-invoke('overlay_layout').then((first) => { if (first && !layout) applyLayout(first); });
