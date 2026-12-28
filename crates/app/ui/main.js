@@ -2,7 +2,8 @@ import { h } from './format.js';
 import { library, listPage } from './list.js';
 import { opening } from './opening.js';
 import { runPage } from './run.js';
-import { closeOptions, setupUpdates } from './update.js';
+import { setupOverlays } from './options.js';
+import { setupUpdates } from './update.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -86,60 +87,7 @@ function showStatus({ text, recording, error }) {
   if (error) showError(error);
 }
 
-// Overlay settings
-let moving = null;
-const MOVE = { timer: ['move', 'Move timer'], monsters: ['move-monsters', 'Move bar'] };
-
-function showSettings(settings) {
-  $('set-overlay').checked = settings.overlay;
-  $('set-compact').checked = settings.compact;
-  $('set-scale').value = settings.scale;
-  $('scale-value').textContent = `${Math.round(settings.scale * 100)}%`;
-  $('set-monsters').checked = settings.monsters;
-  $('set-monsters-scale').value = settings.monsters_scale;
-  $('monsters-scale-value').textContent = `${Math.round(settings.monsters_scale * 100)}%`;
-}
-
-function saveSettings() {
-  invoke('change_settings', {
-    overlay: $('set-overlay').checked,
-    compact: $('set-compact').checked,
-    scale: Number($('set-scale').value),
-    monsters: $('set-monsters').checked,
-    monstersScale: Number($('set-monsters-scale').value),
-  }).catch(showError);
-}
-
-function showMoving(value) {
-  moving = value;
-  for (const [name, [id, label]] of Object.entries(MOVE)) {
-    $(id).textContent = moving === name ? 'Done' : label;
-    $(id).classList.toggle('primary', moving === name);
-  }
-  $('move-help').hidden = !moving;
-}
-
-$('overlay-button').addEventListener('click', () => {
-  closeOptions();
-  const panel = $('overlay-panel');
-  panel.hidden = !panel.hidden;
-  $('overlay-button').setAttribute('aria-expanded', String(!panel.hidden));
-  if (panel.hidden && moving) invoke('move_overlay', { moving: null }).catch(showError);
-});
-$('set-overlay').addEventListener('change', saveSettings);
-$('set-compact').addEventListener('change', saveSettings);
-$('set-scale').addEventListener('input', saveSettings);
-$('set-monsters').addEventListener('change', saveSettings);
-$('set-monsters-scale').addEventListener('input', saveSettings);
-for (const [name, [id]] of Object.entries(MOVE)) {
-  $(id).addEventListener('click', () => invoke('move_overlay', { moving: moving === name ? null : name }).catch(showError));
-}
-$('reset').addEventListener('click', () => invoke('reset_overlay_position', { overlay: 'timer' }).catch(showError));
-$('reset-monsters').addEventListener('click', () => invoke('reset_overlay_position', { overlay: 'monsters' }).catch(showError));
-
 listen('status', ({ payload }) => showStatus(payload));
-listen('settings', ({ payload }) => showSettings(payload));
-listen('moving', ({ payload }) => showMoving(payload));
 // An open run is left as it is, so a note being written is never lost.
 listen('runs-changed', async () => {
   if (!openRun) return showList();
@@ -147,6 +95,6 @@ listen('runs-changed', async () => {
   drawLibrary();
 });
 invoke('current_status').then(showStatus, showError);
-invoke('current_settings').then(showSettings, showError);
-setupUpdates(() => { if (!$('overlay-panel').hidden) $('overlay-button').click(); }, opening());
+setupOverlays(showError);
+setupUpdates(opening());
 showList();

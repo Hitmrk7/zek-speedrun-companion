@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use game_reader::{
-    Ailment, Clock, Gauge, Health, Monster, MonsterDetails, MonsterStatus, Observation, Part,
-    PartKind, QuestSnapshot, QuestState, RunTracker, Weapon,
+    Ailment, Clock, Gauge, Health, MemberName, Monster, MonsterDetails, MonsterStatus, Observation,
+    Part, PartKind, Party, PartyMember, QuestSnapshot, QuestState, RunTracker, Weapon,
 };
 
 use crate::recorder::Recorder;
@@ -91,7 +91,53 @@ pub fn run(mut recorder: Recorder) {
                 },
             ]
         });
+        recorder.draw_meter(&seen, || Ok(party(progress)));
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Deux joueurs et un chasseur de soutien. Le premier change en cours de chasse.
+fn party(progress: f32) -> Party {
+    let done = progress.clamp(0.0, 1.0);
+    let member = |key: u64, name, weapon, rank: Option<i32>, damage| PartyMember {
+        key,
+        name,
+        is_self: key == 1,
+        slot: rank.map(|_| key as i32 - 1),
+        weapon: Some(weapon),
+        rank,
+        damage,
+        attack: rank.map(|_| 210.0 + key as f32 * 10.0),
+        element: rank.map(|_| (key - 1) as f32 * 300.0),
+        affinity: rank.map(|_| 15.0),
+    };
+    let player = |name: &str| MemberName::Player(name.to_owned());
+    Party {
+        members: vec![
+            member(
+                1,
+                player("Zek"),
+                Weapon::LongSword,
+                Some(95),
+                40_000.0 * done,
+            ),
+            member(
+                2,
+                player("Example Hunter"),
+                Weapon::Bow,
+                Some(212),
+                26_000.0 * done.sqrt(),
+            ),
+            member(
+                3,
+                MemberName::Support(9),
+                Weapon::Hammer,
+                None,
+                9_000.0 * done,
+            ),
+        ],
+        stage: Some(3),
+        deaths: Some((1, 3)),
     }
 }
 

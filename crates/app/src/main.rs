@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bar;
+mod meter;
 mod overlay;
 mod recorder;
 #[cfg(debug_assertions)]
@@ -41,9 +42,9 @@ pub struct App {
     status: Mutex<Status>,
     folder: PathBuf,
     icons: PathBuf,
-    /// Les deux éléments posés sur le jeu, dans l'ordre de `Overlay`.
-    active: [AtomicBool; 2],
-    places: Mutex<[window::Place; 2]>,
+    /// Les éléments posés sur le jeu, dans l'ordre de `Overlay`.
+    active: [AtomicBool; Overlay::ALL.len()],
+    places: Mutex<[window::Place; Overlay::ALL.len()]>,
     moving: Mutex<Option<Overlay>>,
 }
 
@@ -117,25 +118,15 @@ fn publish_settings(handle: &AppHandle, app: &App) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn change_settings(
-    handle: AppHandle,
-    app: State<App>,
-    overlay: bool,
-    compact: bool,
-    scale: f64,
-    monsters: bool,
-    monsters_scale: f64,
-) -> Result<(), String> {
+fn change_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
     {
-        let mut settings = lock(&app.settings);
-        *settings = Settings {
-            overlay,
-            compact,
-            scale,
-            position: settings.position,
-            monsters,
-            monsters_scale,
-            monsters_position: settings.monsters_position,
+        // Les positions changent seulement en déplaçant les éléments.
+        let mut current = lock(&app.settings);
+        *current = Settings {
+            position: current.position,
+            monsters_position: current.monsters_position,
+            meter_position: current.meter_position,
+            ..settings
         }
         .clamped();
     }

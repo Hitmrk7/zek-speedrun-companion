@@ -85,7 +85,7 @@ pub fn read_weapon(
     Ok(Weapon::from_code(code[0]))
 }
 
-/// Seulement la longueur de la liste du groupe : rien d'autre n'est lu sur les autres joueurs.
+/// Seulement la longueur de la liste du groupe. Le reste est lu dans `party.rs`, pour le DPS meter.
 /// `None` si la liste n'a pas la forme attendue.
 pub fn read_player_count(
     memory: &impl Memory,

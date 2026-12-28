@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use crate::crypto::HealthKeys;
 use crate::{
-    AddressMap, Equipment, GameProcess, Monster, MonsterDetails, Observation, ReadError,
-    read_details, read_equipment, read_monsters, read_player_count, read_quest, read_quest_targets,
-    read_target, read_weapon,
+    AddressMap, Equipment, GameProcess, Monster, MonsterDetails, Observation, Party, PartyReader,
+    QuestState, ReadError, read_details, read_equipment, read_monsters, read_player_count,
+    read_quest, read_quest_targets, read_target, read_weapon,
 };
 
 /// L'équipement change rarement : inutile de le relire à chaque fois.
@@ -17,6 +17,7 @@ pub struct GameReader<'a> {
     map: AddressMap,
     equipment: Option<Equipment>,
     equipment_read_at: Option<Instant>,
+    party: PartyReader,
 }
 
 impl<'a> GameReader<'a> {
@@ -27,6 +28,7 @@ impl<'a> GameReader<'a> {
             game,
             equipment: None,
             equipment_read_at: None,
+            party: PartyReader::default(),
         })
     }
 
@@ -52,6 +54,20 @@ impl<'a> GameReader<'a> {
             equipment: self.equipment.clone(),
         };
         (seen, monster_error)
+    }
+
+    /// Dégâts du groupe. À n'appeler que si le DPS meter est affiché : cette lecture concerne aussi
+    /// les autres joueurs.
+    pub fn party(&mut self, seen: &Observation) -> Result<Party, ReadError> {
+        let in_quest = seen.quest.state == QuestState::InQuest;
+        let targets = in_quest.then_some(&seen.targets[..]);
+        self.party.read(
+            self.game,
+            self.game.base,
+            &self.map,
+            targets,
+            &seen.monsters,
+        )
     }
 
     /// Ce que la barre de vie montre en plus, dans le même ordre que `monsters`.

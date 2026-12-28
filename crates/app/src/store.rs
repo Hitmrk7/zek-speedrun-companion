@@ -26,6 +26,10 @@ pub struct Settings {
     pub monsters: bool,
     pub monsters_scale: f64,
     pub monsters_position: Option<(i32, i32)>,
+    /// DPS meter.
+    pub meter: bool,
+    pub meter_scale: f64,
+    pub meter_position: Option<(i32, i32)>,
 }
 
 impl Default for Settings {
@@ -38,13 +42,20 @@ impl Default for Settings {
             monsters: true,
             monsters_scale: 1.0,
             monsters_position: None,
+            meter: true,
+            meter_scale: 1.0,
+            meter_position: None,
         }
     }
 }
 
 impl Settings {
     pub fn clamped(mut self) -> Self {
-        for scale in [&mut self.scale, &mut self.monsters_scale] {
+        for scale in [
+            &mut self.scale,
+            &mut self.monsters_scale,
+            &mut self.meter_scale,
+        ] {
             *scale = if scale.is_finite() {
                 scale.clamp(0.5, 2.0)
             } else {
@@ -97,7 +108,7 @@ mod tests {
     fn unknown_or_missing_settings_keep_their_default() {
         let settings: Settings = serde_json::from_str(r#"{"compact":true,"scale":9}"#).unwrap();
         let settings = settings.clamped();
-        assert!(settings.overlay && settings.compact && settings.monsters);
+        assert!(settings.overlay && settings.compact && settings.monsters && settings.meter);
         assert_eq!((settings.scale, settings.monsters_scale), (2.0, 1.0));
     }
 }

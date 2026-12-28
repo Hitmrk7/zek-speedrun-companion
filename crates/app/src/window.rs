@@ -1,4 +1,4 @@
-//! La fenêtre principale et les deux éléments posés sur le jeu : le chrono et la barre de vie.
+//! La fenêtre principale et les éléments posés sur le jeu : le chrono, la barre de vie et le DPS meter.
 //! Ce sont des fenêtres Windows normales, au-dessus du jeu : rien n'est ajouté dans le jeu.
 
 use std::sync::Mutex;
@@ -27,6 +27,12 @@ const BAR_WIDTH: f64 = 600.0 + 2.0 * MARGIN;
 const BAR_HEIGHT: f64 = 728.0 + 2.0 * MARGIN;
 /// Bord gauche de la barre dans le même HunterPie, sur un écran de 2560 pixels.
 const BAR_LEFT: f64 = 828.0 / 2560.0;
+/// DPS meter : la largeur vient du même HunterPie, la hauteur laisse la place à huit chasseurs.
+const METER_WIDTH: f64 = 360.0 + 2.0 * MARGIN;
+const METER_HEIGHT: f64 = 236.0 + 2.0 * MARGIN;
+/// Bord droit et haut du DPS meter dans le même HunterPie, sur un écran de 2560 × 1440.
+const METER_RIGHT: f64 = (2175.0 + 360.0) / 2560.0;
+const METER_TOP: f64 = 722.0 / 1440.0;
 
 /// Un élément posé sur le jeu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -34,15 +40,17 @@ const BAR_LEFT: f64 = 828.0 / 2560.0;
 pub enum Overlay {
     Timer,
     Monsters,
+    Meter,
 }
 
 impl Overlay {
-    pub const ALL: [Self; 2] = [Self::Timer, Self::Monsters];
+    pub const ALL: [Self; 3] = [Self::Timer, Self::Monsters, Self::Meter];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Timer => "overlay",
             Self::Monsters => "monsters",
+            Self::Meter => "meter",
         }
     }
 
@@ -56,6 +64,7 @@ impl Overlay {
         match self {
             Self::Timer => settings.overlay,
             Self::Monsters => settings.monsters,
+            Self::Meter => settings.meter,
         }
     }
 
@@ -64,6 +73,7 @@ impl Overlay {
         match self {
             Self::Timer => &mut settings.position,
             Self::Monsters => &mut settings.monsters_position,
+            Self::Meter => &mut settings.meter_position,
         }
     }
 
@@ -73,6 +83,7 @@ impl Overlay {
             Self::Timer if settings.compact => (WIDTH, COMPACT_HEIGHT, settings.scale),
             Self::Timer => (WIDTH, HEIGHT, settings.scale),
             Self::Monsters => (BAR_WIDTH, BAR_HEIGHT, settings.monsters_scale),
+            Self::Meter => (METER_WIDTH, METER_HEIGHT, settings.meter_scale),
         };
         (width * scale, height * scale)
     }
@@ -185,6 +196,7 @@ fn create_overlay(app: &AppHandle, overlay: Overlay) -> tauri::Result<()> {
     let (page, title) = match overlay {
         Overlay::Timer => ("overlay.html", "Zek Speedrun Overlay"),
         Overlay::Monsters => ("monsters.html", "Zek Speedrun Monsters"),
+        Overlay::Meter => ("meter.html", "Zek Speedrun Meter"),
     };
     let (width, height) = overlay.size(&Settings::default());
     let window = build(|| {
@@ -273,7 +285,7 @@ pub fn shift(app: &AppHandle, overlay: Overlay, dx: i32, dy: i32) -> tauri::Resu
     Ok(())
 }
 
-/// Il y a quelque chose à montrer : une run ou son résultat, ou un monstre.
+/// Il y a quelque chose à montrer : une run ou son résultat, un monstre, ou des dégâts.
 pub fn set_active(app: &AppHandle, overlay: Overlay, active: bool) {
     app.state::<App>().active[overlay as usize].store(active, Ordering::Relaxed);
     // Le jeu a pu changer la résolution de l'écran depuis l'ouverture du logiciel.
@@ -356,8 +368,8 @@ fn contains(monitor: &Monitor, x: i32, y: i32) -> bool {
     inside(x, origin.x, size.width) && inside(y, origin.y, size.height)
 }
 
-/// La position choisie si elle est encore sur un écran. Sinon, le chrono est en haut à droite et la
-/// barre de vie en haut, à la même place que dans le HunterPie de l'utilisateur.
+/// La position choisie si elle est encore sur un écran. Sinon, le chrono est en haut à droite, et
+/// la barre de vie et le DPS meter à la même place que dans le HunterPie de l'utilisateur.
 fn position(
     monitor: Option<&Monitor>,
     overlay: Overlay,
@@ -371,17 +383,33 @@ fn position(
         return PhysicalPosition::new(x, y);
     }
     let origin = monitor.position();
-    if overlay == Overlay::Monsters {
-        // La marge de l'ombre dépasse en haut de l'écran.
-        let margin = (f64::from(width) * MARGIN / BAR_WIDTH).round() as i32;
-        let left = (f64::from(monitor.size().width) * BAR_LEFT).round() as i32;
-        return PhysicalPosition::new(origin.x + left - margin, origin.y - margin);
+    let (x, y) = default_position(overlay, *monitor.size(), width);
+    PhysicalPosition::new(origin.x + x, origin.y + y)
+}
+
+fn default_position(overlay: Overlay, screen: PhysicalSize<u32>, width: u32) -> (i32, i32) {
+    let (screen_width, screen_height) = (f64::from(screen.width), f64::from(screen.height));
+    // Marge de l'ombre, comprise dans la fenêtre.
+    let shadow = |design: f64| (f64::from(width) * MARGIN / design).round() as i32;
+    match overlay {
+        Overlay::Timer => {
+            let margin = (12.0 * overlay_factor(screen.height)) as i32;
+            (screen.width as i32 - width as i32 - margin, margin)
+        }
+        Overlay::Monsters => {
+            // La marge de l'ombre dépasse en haut de l'écran.
+            let shadow = shadow(BAR_WIDTH);
+            let left = (screen_width * BAR_LEFT).round() as i32;
+            (left - shadow, -shadow)
+        }
+        Overlay::Meter => {
+            // Placé par son bord droit : en 1080p, il est un peu plus large que sa part d'écran.
+            let shadow = shadow(METER_WIDTH);
+            let right = (screen_width * METER_RIGHT).round() as i32;
+            let top = (screen_height * METER_TOP).round() as i32;
+            (right + shadow - width as i32, top - shadow)
+        }
     }
-    let margin = (12.0 * overlay_factor(monitor.size().height)) as i32;
-    PhysicalPosition::new(
-        origin.x + monitor.size().width as i32 - width as i32 - margin,
-        origin.y + margin,
-    )
 }
 
 /// Affiche sans activer : l'overlay ne doit jamais prendre le clavier au jeu.
@@ -418,7 +446,27 @@ mod tests {
             let bar = BAR_WIDTH * overlay_factor(height) / width;
             assert!((0.23..0.32).contains(&bar), "{height} : {bar}");
             assert!(BAR_LEFT + bar + share < 1.0, "{height}");
+            // Le DPS meter tient dans l'écran, sous le chrono.
+            let factor = overlay_factor(height);
+            let (meter, screen) = (
+                METER_WIDTH * factor,
+                PhysicalSize::new(width as u32, height),
+            );
+            let (x, y) = default_position(Overlay::Meter, screen, meter.round() as u32);
+            assert!(
+                f64::from(x) + (METER_WIDTH - MARGIN) * factor <= width,
+                "{height}"
+            );
+            assert!(
+                f64::from(y) + METER_HEIGHT * factor <= f64::from(height),
+                "{height}"
+            );
+            assert!(f64::from(y) > (HEIGHT + 12.0) * factor, "{height}");
         }
+        // Même place que dans le HunterPie de l'utilisateur, sans la marge de 16.
+        let screen = PhysicalSize::new(2560, 1440);
+        assert_eq!(default_position(Overlay::Meter, screen, 392), (2159, 706));
+        assert_eq!(default_position(Overlay::Monsters, screen, 632), (812, -16));
         // Le zoom de Windows ne s'ajoute pas au nôtre.
         let zoom = |width: f64, height: u32, scale: f64| {
             let free = LogicalSize::new(width / scale, f64::from(height) / scale - 48.0);

@@ -24,7 +24,7 @@ Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre de
 
 - C'est une fenêtre Windows posée au-dessus du jeu. Rien n'est ajouté dans le jeu.
 - Il apparaît au départ d'une quête et reste 30 secondes après la fin.
-- Le bouton « Overlay » règle l'affichage, le mode compact, la taille et la position.
+- « Options » contient une case par élément : chrono, barre de vie et DPS meter. Chacun a sa taille et sa position. Décoché, il ne s'affiche jamais. Le mode compact du chrono est au même endroit.
 - En vert ou rouge : l'écart au dernier palier. Si le PB aurait déjà franchi le palier suivant, le retard s'affiche sans attendre.
 - Plusieurs monstres : les paliers sont ceux du premier encore vivant.
 - Si le jeu est en plein écran exclusif, Windows peut le cacher : il faut alors le mode fenêtré sans bordure.
@@ -37,19 +37,31 @@ Reprise du thème HunterPie de l'utilisateur (« Mon Thème DPS ») : mêmes tai
 - **Capture** : repère blanc « capture » au seuil, puis vert « capturable! » quand le monstre passe dessous. Pas de repère pour un monstre qui ne se capture jamais.
 - La barre est orange sous 50 % et rouge sombre sous 30 %.
 - Une altération disparaît 15 secondes après son dernier changement. Celles dont HunterPie ne connaît pas le nom ne sont pas montrées.
-- Elle s'affiche dès qu'un grand monstre est présent, même hors quête. Taille, position et affichage se règlent dans « Overlay », à part du chrono.
+- Elle s'affiche dès qu'un grand monstre est présent, même hors quête. Taille, position et affichage se règlent dans « Options », à part du chrono.
 - **Parties** : barre bleue = avant le prochain vacillement, orange = avant la casse, rouge = avant la coupe. « ×2 » compte les casses, ou les vacillements. Toutes les parties s'affichent 15 secondes à l'arrivée du monstre, puis seulement celles qui viennent d'être touchées.
 - Les parties que HunterPie ne sait pas nommer ne sont pas montrées.
 
 Endurance, rage, capture, taille, altérations et ciblage sont lus en clair (`crates/game-reader/src/details.rs`). La vie des parties est chiffrée comme les PV, et lue avec l'accord de l'utilisateur (`parts.rs`). Faiblesses, types, tailles des couronnes et noms des parties viennent de HunterPie : `tools/monster-bar/make.py`.
 
+## DPS meter
+
+Même thème HunterPie que la barre de vie, et mêmes réglages : 360 pixels de large en 1440p, à droite de l'écran, les autres chasseurs à moitié transparents pour te mettre en avant.
+
+- **Une ligne par chasseur**, triée par dégâts : arme, attaque, élément, affinité, nom, rang, dégâts par seconde, dégâts, part du groupe. En haut, le temps et les morts de la quête.
+- **Dégâts par seconde** : comptés depuis le premier coup de chacun, recalculés toutes les demi-secondes. La flèche dit si le chiffre monte ou descend.
+- **Après la quête**, le résultat reste affiché jusqu'au changement de zone. Hors quête, il compte aussi dans les zones de chasse, jamais au camp ni au village.
+- **Chasseurs de soutien** : sans statistiques ni rang, car le jeu ne les donne pas. HunterPie affiche un rang 100 inventé, il n'est pas repris.
+- **Autres joueurs** : pseudo, rang, arme, dégâts et statistiques sont lus avec l'accord de l'utilisateur, seulement pour l'affichage. Rien n'est enregistré, et rien n'est lu si la case est décochée.
+
+Lecture dans `crates/game-reader/src/party.rs`, calculs dans `crates/app/src/meter.rs`.
+
 ## Écrans
 
 Le visuel vient du logo et de l'animation d'ouverture : encre noire, blanc cassé, une touche de rouge, formes en biais. Sur la fiche d'une run, « Back », la touche Échap ou le bouton retour de la souris ramènent à la liste.
 
-L'overlay, la barre de vie et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille s'ajoute à cette adaptation.
+L'overlay, la barre de vie, le DPS meter et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille s'ajoute à cette adaptation.
 
-Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. Le chrono et la barre de vie gardent alors leur taille et leur place, le reste de leur fenêtre est transparent. Pour les déplacer : « Move timer » ou « Move bar », puis glisse à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
+Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. Le chrono, la barre de vie et le DPS meter gardent alors leur taille et leur place, le reste de leur fenêtre est transparent. Pour les déplacer : « Move » dans « Options », puis glisse à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
 
 ## Où sont les données
 

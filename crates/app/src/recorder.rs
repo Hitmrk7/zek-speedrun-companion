@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use game_reader::{
     AttachError, Clock, GameProcess, GameReader, Journal, Monster, MonsterDetails, Observation,
-    QuestState, RunEvent, RunTracker, SavedRun,
+    Party, QuestState, ReadError, RunEvent, RunTracker, SavedRun,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::bar::{BarTracker, BarView};
+use crate::meter::{MeterTracker, MeterView};
 use crate::overlay::{OverlayView, overlay_view};
 use crate::window::{self, Overlay};
 use crate::{App, lock};
@@ -19,8 +20,9 @@ use crate::{App, lock};
 const READ_EVERY: Duration = Duration::from_millis(20);
 const DRAW_EVERY: Duration = Duration::from_millis(50);
 const RETRY: Duration = Duration::from_secs(1);
-/// Une lecture ratée ne doit pas faire clignoter la barre de vie.
-const KEEP_BAR: Duration = Duration::from_millis(500);
+const METER_EVERY: Duration = Duration::from_millis(100);
+/// Une lecture ratée ne doit pas faire clignoter la barre de vie ou le DPS meter.
+const KEEP: Duration = Duration::from_millis(500);
 /// Le résultat reste affiché après la quête.
 const KEEP_RESULT: Duration = Duration::from_secs(30);
 
@@ -42,6 +44,10 @@ pub struct Recorder {
     last_bar_draw: Option<Instant>,
     last_bar: Option<BarView>,
     bar_until: Option<Instant>,
+    meter: Option<MeterTracker>,
+    last_meter_draw: Option<Instant>,
+    last_meter: Option<MeterView>,
+    meter_until: Option<Instant>,
 }
 
 impl Recorder {
@@ -56,6 +62,10 @@ impl Recorder {
             last_bar_draw: None,
             last_bar: None,
             bar_until: None,
+            meter: None,
+            last_meter_draw: None,
+            last_meter: None,
+            meter_until: None,
         }
     }
 
@@ -95,12 +105,14 @@ impl Recorder {
             let (seen, _) = reader.observe();
             self.tick(&mut tracker, &seen, Clock::now());
             self.draw_bar(&seen.monsters, |monsters| reader.details(monsters));
+            self.draw_meter(&seen, || reader.party(&seen));
             thread::sleep(READ_EVERY.saturating_sub(started.elapsed()));
         }
         for event in tracker.interrupt() {
             self.record(event, Clock::now(), None);
         }
         self.show_bar(None);
+        self.stop_meter();
     }
 
     /// Barre de vie des monstres. `details` n'est lu que lorsqu'il faut dessiner.
@@ -123,7 +135,7 @@ impl Recorder {
                 .update(now, &state.database, monsters, &details(monsters))
         };
         if view.is_some() {
-            self.bar_until = Some(now + KEEP_BAR);
+            self.bar_until = Some(now + KEEP);
         } else if self.bar_until.is_some_and(|until| now < until) {
             return;
         }
@@ -141,6 +153,57 @@ impl Recorder {
             window::set_active(&self.app, Overlay::Monsters, view.is_some());
         }
         self.last_bar = view;
+    }
+
+    /// DPS meter. `party` n'est jamais lu s'il est décoché : cette lecture concerne aussi les autres
+    /// joueurs. Rien n'est enregistré.
+    pub fn draw_meter(
+        &mut self,
+        seen: &Observation,
+        party: impl FnOnce() -> Result<Party, ReadError>,
+    ) {
+        let now = Instant::now();
+        if self
+            .last_meter_draw
+            .is_some_and(|last| now - last < METER_EVERY)
+        {
+            return;
+        }
+        self.last_meter_draw = Some(now);
+        let state = self.app.state::<App>();
+        let enabled = lock(&state.settings).meter;
+        if !enabled {
+            return self.stop_meter();
+        }
+        let view = party().ok().and_then(|party| {
+            let meter = self.meter.get_or_insert_with(|| MeterTracker::new(now));
+            let quest = &seen.quest;
+            meter.update(now, &state.database, quest.state, quest.elapsed_ms, party)
+        });
+        if view.is_some() {
+            self.meter_until = Some(now + KEEP);
+        } else if self.meter_until.is_some_and(|until| now < until) {
+            return;
+        }
+        self.show_meter(view);
+    }
+
+    fn stop_meter(&mut self) {
+        self.meter = None;
+        self.show_meter(None);
+    }
+
+    fn show_meter(&mut self, view: Option<MeterView>) {
+        if self.last_meter == view {
+            return;
+        }
+        if let Some(view) = &view {
+            let _ = self.app.emit_to("meter", "meter", view);
+        }
+        if self.last_meter.is_some() != view.is_some() {
+            window::set_active(&self.app, Overlay::Meter, view.is_some());
+        }
+        self.last_meter = view;
     }
 
     pub fn tick(&mut self, tracker: &mut RunTracker, seen: &Observation, clock: Clock) {

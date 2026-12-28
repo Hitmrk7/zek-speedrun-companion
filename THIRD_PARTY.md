@@ -7,6 +7,7 @@
 - Version étudiée : commit `1fa919b7706624dc1a956e9e6e113183b001ce1f`
 - Repris ici : quelques adresses du jeu (`crates/game-reader/addresses/`) et la disposition des données de quête et de monstre et du joueur (`quest.rs`, `monster.rs`, `player.rs`) et le calcul des PV (`crypto.rs`) dans `crates/game-reader/src/`, réécrits en Rust.
 - Barre de vie : règles d'affichage (`crates/app/src/bar.rs`), icônes d'éléments et de couronnes (`crates/app/ui/monsters/`, converties en SVG), couleurs (`crates/app/ui/monsters.css`), données `monster_traits.json` et `ailments.json` dans `data/database/`.
+- DPS meter : disposition des données du groupe (`crates/game-reader/src/party.rs`), calculs (`crates/app/src/meter.rs`), icônes d'armes, de temps et de morts (`crates/app/ui/meter/`, converties en SVG), couleurs (`crates/app/ui/meter.css`), noms des chasseurs de soutien (`data/database/npcs.json`).
 
 Le code source de HunterPie n'est pas dans ce dépôt.
 

@@ -89,6 +89,13 @@ impl MonsterTraits {
     }
 }
 
+/// Chasseur de soutien.
+#[derive(Debug, Deserialize)]
+struct Npc {
+    number: i32,
+    name: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct AilmentData {
     number: i32,
@@ -163,6 +170,7 @@ pub struct Database {
     monsters: Vec<Monster>,
     traits: Vec<MonsterTraits>,
     ailments: Vec<AilmentData>,
+    npcs: Vec<Npc>,
     quests: Vec<Quest>,
     weapons: Vec<WeaponData>,
     armors: Vec<Armor>,
@@ -258,6 +266,7 @@ impl Database {
             monsters: table!("monsters")?,
             traits: table!("monster_traits")?,
             ailments: table!("ailments")?,
+            npcs: table!("npcs")?,
             quests: table!("quests")?,
             weapons: table!("weapons")?,
             armors: table!("armors")?,
@@ -299,6 +308,12 @@ impl Database {
     pub fn ailment(&self, number: i32) -> Option<(&str, &str)> {
         let ailment = self.ailments.iter().find(|it| it.number == number)?;
         Some((&ailment.name, &ailment.color))
+    }
+
+    /// Nom d'un chasseur de soutien.
+    pub fn npc(&self, number: i32) -> Option<&str> {
+        let npc = self.npcs.iter().find(|it| it.number == number)?;
+        Some(&npc.name)
     }
 
     pub fn jewel(&self, number: i16) -> Option<&str> {
@@ -594,6 +609,8 @@ mod tests {
         assert_eq!(ajarakan.crown(50), Some(Crown::Mini));
         assert_eq!(database.ailment(3), Some(("Poison", "poison")));
         assert_eq!(database.ailment(2), None);
+        assert_eq!(database.npc(9), Some("Olivia"));
+        assert_eq!(database.npc(5), None);
     }
 
     #[test]

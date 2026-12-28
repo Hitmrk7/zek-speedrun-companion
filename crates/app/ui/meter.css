@@ -1,0 +1,45 @@
+/* Sizes and colors come from the user's HunterPie theme "Mon Thème DPS" and from HunterPie. */
+@font-face { font-family: 'Work Sans'; font-weight: 400; src: url('fonts/WorkSans-Regular.ttf'); }
+@font-face { font-family: 'Work Sans'; font-weight: 500; src: url('fonts/WorkSans-Medium.ttf'); }
+@font-face { font-family: 'Work Sans'; font-weight: 600; src: url('fonts/WorkSans-SemiBold.ttf'); }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; touch-action: none; overflow: hidden; background: transparent; user-select: none; cursor: default; }
+body { padding: 16px; color: #fff; font: 12px 'Work Sans', 'Segoe UI', sans-serif; white-space: nowrap; }
+b { font-weight: 600; }
+.meter { width: 360px; }
+.moving .meter { outline: 3px solid #ffd166; border-radius: 4px; cursor: move; }
+
+header { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 7px; background: rgba(13, 14, 16, .85); border: 1px solid #000; border-bottom: 0; border-radius: 4px 4px 0 0; color: #ddd; }
+header span { display: flex; align-items: center; }
+header img { width: 14px; height: 14px; margin-right: 5px; }
+
+.rows { background: rgba(13, 14, 16, .7); border: 1px solid #000; border-radius: 0 0 4px 4px; }
+.row { position: relative; height: 26px; border-bottom: 1px solid rgba(255, 255, 255, .063); }
+.other { opacity: .5; }
+.self { --color: 0, 255, 0; }
+.first { --color: 242, 72, 145; }
+.second { --color: 80, 197, 183; }
+.third { --color: 73, 207, 245; }
+.fourth { --color: 255, 128, 64; }
+.support { --color: 235, 213, 255; }
+.bar { position: absolute; left: 0; top: 0; bottom: 0; }
+/* Like in HunterPie, the fade starts from black and reaches the full color a little after the tip. */
+.bar::before { content: ''; position: absolute; inset: 0; opacity: .8; background: linear-gradient(90deg, #000, rgb(var(--color)) 120%); mask-image: linear-gradient(90deg, transparent, #000 120%); }
+.bar::after { content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 3px; background: rgb(var(--color)); box-shadow: 0 0 6px rgb(var(--color)); }
+
+.line { position: absolute; inset: 0; display: flex; align-items: center; text-shadow: .7px .7px 2px #000, .7px .7px 1px rgba(0, 0, 0, .6); }
+.place { width: 22px; flex: none; text-align: right; }
+.weapon { display: grid; place-items: center; width: 20px; height: 20px; flex: none; margin: 0 5px 0 4px; background: rgba(0, 0, 0, .64); box-shadow: .7px .7px 2px rgba(0, 0, 0, .4); border-radius: 3px; }
+.weapon img { width: 16px; height: 16px; }
+.stats { display: flex; flex: none; margin-right: 6px; padding: 1px 3px; background: rgba(0, 0, 0, .69); box-shadow: .7px .7px 2px rgba(0, 0, 0, .44); border-radius: 3px; font: 10px/13px 'Segoe UI', sans-serif; text-align: center; }
+.stats span { width: 22px; }
+.stats .element { color: #f5c542; }
+.stats .affinity { width: 28px; color: #c4a5ff; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.name small { font-size: 10px; font-weight: 400; color: #bbb; }
+.name b { font-size: 10px; }
+.damage { display: flex; align-items: center; flex: none; gap: 6px; margin: 0 6px; }
+.damage b::before { content: '▾'; font-size: 9px; color: #f87171; }
+.damage .up::before { content: '▴'; color: #4ade80; }
+.damage i { font-style: normal; color: #ddd; }

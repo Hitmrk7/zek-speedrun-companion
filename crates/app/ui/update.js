@@ -1,4 +1,6 @@
 // Updates: one check at launch, then only when asked in Options. Nothing installs without a click.
+import { openOptions } from './options.js';
+
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
@@ -13,15 +15,6 @@ function setBusy(value) {
   busy = value;
   $('check-update').disabled = value;
   $('install-update').disabled = value;
-}
-
-function togglePanel(open) {
-  $('options-panel').hidden = !open;
-  $('options-button').setAttribute('aria-expanded', String(open));
-}
-
-export function closeOptions() {
-  togglePanel(false);
 }
 
 async function check() {
@@ -45,12 +38,7 @@ async function install() {
   setBusy(false);
 }
 
-export function setupUpdates(closeOthers, opened) {
-  $('options-button').addEventListener('click', () => {
-    const open = $('options-panel').hidden;
-    if (open) closeOthers();
-    togglePanel(open);
-  });
+export function setupUpdates(opened) {
   $('check-update').addEventListener('click', async () => {
     if (busy) return;
     setBusy(true);
@@ -62,8 +50,7 @@ export function setupUpdates(closeOthers, opened) {
   $('update-no').addEventListener('click', () => $('update-dialog').close());
   $('update-yes').addEventListener('click', () => {
     $('update-dialog').close();
-    closeOthers();
-    togglePanel(true);
+    openOptions();
     install();
   });
   listen('update-progress', ({ payload }) => say(payload == null ? 'Downloading…' : `Downloading… ${payload}%`));

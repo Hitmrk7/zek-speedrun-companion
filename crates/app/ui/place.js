@@ -1,4 +1,4 @@
-// Size, place and dragging, shared by the timer and the monster bar.
+// Size, place and dragging, shared by the timer, the monster bar and the DPS meter.
 
 const { invoke } = window.__TAURI__.core;
 // Each overlay only hears its own layout.

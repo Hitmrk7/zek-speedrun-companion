@@ -1,4 +1,5 @@
-//! Déchiffrement des PV des monstres et de leurs parties, et de rien d'autre (voir `README.md`).
+//! Déchiffrement des PV des monstres et de leurs parties, et des statistiques d'arme du DPS meter.
+//! Rien d'autre : chaque donnée a eu l'accord de l'utilisateur (voir `README.md`).
 //!
 //! Calcul repris de HunterPie (Apache-2.0, voir `THIRD_PARTY.md`).
 
