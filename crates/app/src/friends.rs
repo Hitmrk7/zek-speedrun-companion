@@ -135,10 +135,10 @@ fn read_run(remote: &RemoteRun) -> Option<SavedRun> {
 }
 
 fn is_plausible(run: &RunRecord) -> bool {
-    let splits = run.monsters.iter().flat_map(|monster| {
-        let it = monster.splits;
-        [it.hp75, it.hp50, it.hp25, it.end]
-    });
+    let splits = run
+        .monsters
+        .iter()
+        .flat_map(|monster| [monster.times(), monster.splits.all().to_vec()].concat());
     run.started_at_ms < LATEST_MS
         && run.monsters.len() <= 20
         && run.game_version.len() <= 40

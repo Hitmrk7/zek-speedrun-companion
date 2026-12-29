@@ -42,6 +42,17 @@ pub enum RunResult {
     Interrupted,
 }
 
+/// Identifiant de Gogmazios : ses segments sont ses trois phases.
+const GOGMAZIOS: i32 = 12;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Phases {
+    /// Début des phases 2 et 3.
+    pub times: [Option<u32>; 2],
+    /// Dégâts du joueur local depuis le début de la quête, à ces instants.
+    pub damage: Option<[Option<u32>; 2]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MonsterRecord {
     pub target_key: i32,
@@ -54,6 +65,52 @@ pub struct MonsterRecord {
     /// Dégâts du joueur local depuis le début de la quête, à 75 %, 50 %, 25 % et à la fin.
     /// Absents des journaux les plus anciens.
     pub damage_at_splits: Option<[Option<u32>; 4]>,
+    /// Seulement pour un monstre à phases. Absent des journaux d'avant la 0.9.0, qui gardent
+    /// les PV : `SavedRun::parse` les retrouve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phases: Option<Phases>,
+}
+
+impl MonsterRecord {
+    pub fn has_phases(&self) -> bool {
+        self.id == GOGMAZIOS
+    }
+
+    /// Noms des paliers affichés, dans l'ordre de la chasse.
+    pub fn split_names(&self) -> &'static [&'static str] {
+        if self.has_phases() {
+            &["87%", "46.5%", "End"]
+        } else {
+            &["75%", "50%", "25%", "End"]
+        }
+    }
+
+    /// Temps des paliers affichés, un par nom. Le dernier est la mort ou la capture.
+    pub fn times(&self) -> Vec<Option<u32>> {
+        if self.has_phases() {
+            let [phase2, phase3] = self.phases.unwrap_or_default().times;
+            vec![phase2, phase3, self.splits.end]
+        } else {
+            self.splits.all().to_vec()
+        }
+    }
+
+    /// Dégâts du joueur local à chaque palier affiché.
+    fn damages(&self) -> Vec<Option<u32>> {
+        let at_splits = self.damage_at_splits.unwrap_or_default();
+        if !self.has_phases() {
+            return at_splits.to_vec();
+        }
+        let phases = self.phases.unwrap_or_default();
+        let [phase2, phase3] = phases.damage.unwrap_or_else(|| {
+            // Journal d'avant : connus seulement si un ancien palier est tombé au même instant.
+            phases.times.map(|time| {
+                let same = |split: &Option<u32>| split.is_some() && *split == time;
+                at_splits[self.splits.all().iter().position(same)?]
+            })
+        });
+        vec![phase2, phase3, at_splits[3]]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -121,10 +178,10 @@ struct PbKey {
 }
 
 impl RunRecord {
-    /// Paliers de la run. `None` avec plusieurs monstres : chacun garde les siens.
-    pub fn splits(&self) -> Option<SplitTimes> {
+    /// Paliers affichés de la run. `None` avec plusieurs monstres : chacun garde les siens.
+    pub fn times(&self) -> Option<Vec<Option<u32>>> {
         match self.monsters.as_slice() {
-            [monster] => Some(monster.splits),
+            [monster] => Some(monster.times()),
             _ => None,
         }
     }
@@ -136,18 +193,18 @@ impl RunRecord {
     }
 
     /// Dégâts par seconde de chaque segment d'un monstre de la run. Le premier part du premier coup.
-    pub fn segment_dps(&self, monster: &MonsterRecord) -> [Option<u32>; 4] {
+    pub fn segment_dps(&self, monster: &MonsterRecord) -> Vec<Option<u32>> {
         let mut start = self.first_hit_ms.map(|time| (time, 0));
-        let damages = monster.damage_at_splits.unwrap_or_default();
-        let times = monster.splits.all();
-        std::array::from_fn(|index| {
-            let end = times[index].zip(damages[index]);
+        let mut segment = |(time, damage): (Option<u32>, Option<u32>)| {
+            let end = time.zip(damage);
             let ((from, before), (to, after)) = std::mem::replace(&mut start, end).zip(end)?;
             let time = to
                 .checked_sub(from)
                 .filter(|time| *time >= SHORTEST_SEGMENT_MS)?;
             Some(per_second(after.checked_sub(before)?, time))
-        })
+        };
+        let splits = monster.times().into_iter().zip(monster.damages());
+        splits.map(&mut segment).collect()
     }
 
     pub fn is_investigation(&self) -> bool {
@@ -578,14 +635,18 @@ impl ActiveRun {
         let kill = kill_ms.filter(|_| cleared);
         if let Some(damage) = damage {
             for monster in &mut monsters {
-                monster.damage_at_splits = Some(monster.splits.all().map(|split| {
+                let at = |split: Option<u32>| {
                     // Le jeu peut compter le dernier coup un peu après la mort.
                     if split.is_some() && split == kill {
                         Some(damage.total())
                     } else {
                         damage.at(split?)
                     }
-                }));
+                };
+                monster.damage_at_splits = Some(monster.splits.all().map(at));
+                if let Some(phases) = &mut monster.phases {
+                    phases.damage = Some(phases.times.map(at));
+                }
             }
         }
         RunRecord {
@@ -615,6 +676,7 @@ impl Target {
                 outcome: None,
                 splits: SplitTimes::default(),
                 damage_at_splits: None,
+                phases: None,
             },
             tracker: TargetTracker::default(),
             last_health: None,
@@ -623,15 +685,11 @@ impl Target {
 
     /// Modifie le suivi et signale les paliers qui viennent d'apparaître.
     fn change(&mut self, events: &mut Vec<RunEvent>, action: impl FnOnce(&mut TargetTracker)) {
-        let before = self.tracker.splits();
+        let before = self.to_record().times();
         action(&mut self.tracker);
-        let after = self.tracker.splits();
-        for (name, before, after) in [
-            ("75%", before.hp75, after.hp75),
-            ("50%", before.hp50, after.hp50),
-            ("25%", before.hp25, after.hp25),
-            ("End", before.end, after.end),
-        ] {
+        let after = self.to_record().times();
+        let names = self.record.split_names();
+        for ((name, before), after) in names.iter().zip(before).zip(after) {
             if let Some(time_ms) = after
                 && before != after
             {
@@ -649,6 +707,10 @@ impl Target {
             max_health: self.tracker.max_health(),
             outcome: self.tracker.outcome(),
             splits: self.tracker.splits(),
+            phases: self.record.has_phases().then(|| Phases {
+                times: self.tracker.phases(),
+                damage: None,
+            }),
             ..self.record.clone()
         }
     }
@@ -725,13 +787,8 @@ mod tests {
         };
         assert_eq!(run.result, RunResult::Cleared);
         assert_eq!(
-            run.splits(),
-            Some(SplitTimes {
-                hp75: Some(1_000),
-                hp50: Some(1_900),
-                hp25: Some(2_800),
-                end: Some(3_000),
-            })
+            run.times(),
+            Some([1_000, 1_900, 2_800, 3_000].map(Some).to_vec())
         );
         assert_eq!(run.final_ms, Some(3_000));
         assert_eq!(run.official_ms, Some(3_000));
@@ -886,6 +943,50 @@ mod tests {
     }
 
     #[test]
+    fn gogmazios_is_split_by_phase() {
+        let step = |elapsed, percent, damage| {
+            let mut step = hunting(elapsed, percent);
+            step.monsters[0].id = GOGMAZIOS;
+            step.damage = Some(damage);
+            step
+        };
+        let mut steps = vec![step(900, 100.0, 0.0), step(1_000, 99.0, 10.0)];
+        for (elapsed, percent, damage) in [
+            (3_000, 86.9, 2_000.0),
+            (5_000, 74.0, 3_000.0),
+            (7_000, 43.1, 6_000.0),
+            (9_000, 20.0, 9_000.0),
+        ] {
+            // Une lecture juste avant : le passage est observé.
+            let (before, total) = steps.last().map_or((100.0, 0.0), |last| {
+                let health = last.monsters[0].health.unwrap();
+                (health.current * 100.0 / health.max, last.damage.unwrap())
+            });
+            steps.push(step(elapsed - 20, before, total));
+            steps.push(step(elapsed, percent, damage));
+            steps.push(step(elapsed + 20, percent, damage));
+        }
+        let mut dead = monster(0.0, DEAD);
+        dead.id = GOGMAZIOS;
+        steps.push(Observation {
+            damage: Some(10_000.0),
+            ..seen(QuestState::Cleared, 9_500, vec![dead])
+        });
+        let mut run = play(&mut tracker(), &steps).remove(0);
+        assert_eq!(run.times(), Some([3_000, 7_000, 9_500].map(Some).to_vec()));
+        assert_eq!(
+            run.segment_dps(&run.monsters[0]),
+            [Some(1_000), Some(1_000), Some(1_600)]
+        );
+        // Les anciens paliers restent dans le fichier, pour les versions d'avant.
+        assert_eq!(run.monsters[0].splits.hp75, Some(5_000));
+
+        // Journal d'avant : 46,5 % est tombé en même temps que 50 %, 87 % n'a pas de dégâts.
+        run.monsters[0].phases.as_mut().unwrap().damage = None;
+        assert_eq!(run.segment_dps(&run.monsters[0]), [None, None, Some(1_600)]);
+    }
+
+    #[test]
     fn a_result_screen_that_stays_open_saves_only_one_run() {
         let mut steps = full_hunt();
         steps.push(steps[steps.len() - 1].clone());
@@ -918,7 +1019,7 @@ mod tests {
         steps.insert(3, seen(QuestState::Invalid, 0, vec![monster(0.0, DEAD)]));
         let runs = play(&mut tracker(), &steps);
         assert_eq!(runs.len(), 1);
-        assert_eq!(runs[0].splits().unwrap().hp50, Some(1_900));
+        assert_eq!(runs[0].monsters[0].splits.hp50, Some(1_900));
 
         let mut tracker = tracker();
         tracker.update(&hunting(100, 100.0), 0);
@@ -1007,7 +1108,7 @@ mod tests {
             seen(QuestState::Cleared, 900, vec![second(0.0, DEAD)]),
         ];
         let run = &play(&mut tracker(), &steps)[0];
-        assert_eq!(run.splits(), None);
+        assert_eq!(run.times(), None);
         assert_eq!(run.monsters[0].splits.end, Some(500));
         assert_eq!(run.monsters[1].splits.end, Some(900));
         assert_eq!(run.final_ms, Some(900));
@@ -1035,7 +1136,7 @@ mod tests {
         }
         let run = &play(&mut tracker(), &steps)[0];
         assert_eq!(run.monsters.len(), 1);
-        assert_eq!(run.splits().unwrap().hp50, Some(1_900));
+        assert_eq!(run.monsters[0].splits.hp50, Some(1_900));
     }
 
     fn run_with(final_ms: u32, hp75: u32) -> RunRecord {
@@ -1054,7 +1155,7 @@ mod tests {
         ];
         let best = best_run(&runs, &runs[0]).unwrap();
         assert_eq!(best.final_ms, Some(2_500));
-        assert_eq!(best.splits().unwrap().hp75, Some(900));
+        assert_eq!(best.monsters[0].splits.hp75, Some(900));
     }
 
     #[test]

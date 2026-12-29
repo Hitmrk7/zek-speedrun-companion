@@ -1,8 +1,8 @@
 // The home page: what happened last, what to hunt next.
-import { SPLITS, ago, count, diff, h, icon, time } from './format.js';
+import { ago, count, diff, h, icon, segmentNames, time } from './format.js';
 import { monsterNames, playersText } from './list.js';
 import { OVERLAYS, overlaySwitch } from './options.js';
-import { SEGMENTS, result } from './run.js';
+import { result } from './run.js';
 
 const DAY = 86400000;
 /** To the tenth, like the times on screen, so that a gap is always the difference that can be read. */
@@ -32,19 +32,21 @@ function welcome() {
       h('p', { class: 'lead' }, 'Keep this program open and start a quest. The timer, the splits and your equipment are saved when it ends.')));
 }
 
-/** The four quarters of the monster's health. The one to work on is red. */
-function quarters(segment) {
-  return h('span', { class: 'quarters', 'aria-hidden': 'true' }, SPLITS.map((_, index) => h('i', { class: index === segment ? 'on' : null })));
+/** The segments of the hunt. The one to work on is red. */
+function quarters(names, segment) {
+  return h('span', { class: 'quarters', 'aria-hidden': 'true' }, names.map((_, index) => h('i', { class: index === segment ? 'on' : null })));
 }
 
 function targets(list, compared, runs, open) {
   const line = (target) => {
     const run = runs.find((other) => other.id === target.id);
+    // A run with several monsters is never a target.
+    const names = run ? segmentNames(run.monsters[0]) : [];
     return run && h('li', {}, h('button', { type: 'button', class: 'target', onclick: () => open(run.id) },
       icon(run.monsters[0]?.icon, 'target-monster'),
       h('span', { class: 'target-what' }, h('b', {}, monsterNames(run)), h('span', { class: 'small muted' }, what(run)),
-        h('span', { class: 'target-where' }, quarters(target.segment),
-          h('span', { class: 'small' }, `${SEGMENTS[target.segment]}: ${diff(-target.segment_gain_ms).slice(1)} s to gain`))),
+        h('span', { class: 'target-where' }, quarters(names, target.segment),
+          h('span', { class: 'small' }, `${names[target.segment]}: ${diff(-target.segment_gain_ms).slice(1)} s to gain`))),
       h('span', { class: 'target-times' },
         h('span', { class: 'small muted' }, `PB ${time(run.final_ms)}`),
         h('b', {}, time(target.best_possible_ms)),

@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use game_data::{Database, SkillKind};
 use game_reader::{
     AddressMap, AttachError, Clock, Equipment, GameProcess, GameReader, Journal, Monster,
-    MonsterStatus, Observation, QuestSnapshot, QuestState, ReadError, RecorderLock, RunEvent,
-    RunRecord, RunTracker, SplitTimes, best_run, read_equipment,
+    MonsterRecord, MonsterStatus, Observation, QuestSnapshot, QuestState, ReadError, RecorderLock,
+    RunEvent, RunRecord, RunTracker, best_run, read_equipment,
 };
 use windows_sys::Win32::System::Console::{
     ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_OUTPUT_HANDLE,
@@ -250,17 +250,17 @@ fn live_lines(
             None => return lines,
         },
     };
-    let Some(splits) = run.splits() else {
+    let [monster] = run.monsters.as_slice() else {
         lines.push(match run.monsters.len() {
             0 => format!("{title} no target seen"),
             count => format!("{title} {count} targets, splits are in the log file"),
         });
         return lines;
     };
-    lines.push(format!("{title} {}", describe_splits(&splits)));
+    lines.push(format!("{title} {}", describe_splits(monster)));
     let best = best_run(&history.runs, run);
-    lines.push(match best.and_then(RunRecord::splits) {
-        Some(best) => format!("PB:       {}", describe_splits(&best)),
+    lines.push(match best.and_then(|best| best.monsters.first()) {
+        Some(best) => format!("PB:       {}", describe_splits(best)),
         None => "PB:       no PB yet".to_owned(),
     });
     lines
@@ -300,15 +300,12 @@ fn describe_equipment(equipment: Option<&Equipment>, database: &Database) -> Vec
     lines
 }
 
-fn describe_splits(splits: &SplitTimes) -> String {
-    let time = |time| format_time(time, 1);
-    format!(
-        "75% {} | 50% {} | 25% {} | End {}",
-        time(splits.hp75),
-        time(splits.hp50),
-        time(splits.hp25),
-        time(splits.end)
-    )
+fn describe_splits(monster: &MonsterRecord) -> String {
+    let splits = monster.split_names().iter().zip(monster.times());
+    splits
+        .map(|(name, time)| format!("{name} {}", format_time(time, 1)))
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 fn describe(quest: &QuestSnapshot) -> String {

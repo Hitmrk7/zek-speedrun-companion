@@ -26,6 +26,7 @@ Le logiciel s'installe avec `Hunting-Companion-…-setup.exe` et s'ouvre depuis 
 - **Your average DPS** : seulement le joueur local, du premier coup à la mort ou la capture du dernier monstre. Le DPS meter compte aussi l'écran de fin : son chiffre peut finir un peu plus bas. Lu même si le DPS meter est décoché. Les runs d'avant cet ajout n'en ont pas.
 - **Segment DPS** : dégâts par seconde depuis le palier d'avant, donc 100 à 75 % sur la première ligne, comptés depuis le premier coup. Un tiret si le segment dure moins d'une seconde ou si les dégâts n'ont pas pu être lus autour du palier. Avec plusieurs monstres, tous les dégâts du moment comptent, pas seulement ceux sur ce monstre.
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
+- **Gogmazios** : trois segments, un par phase, au lieu de 75, 50 et 25 %. Phase 2 à 87 % (356 700 PV), phase 3 à 46,5 % (190 650 PV). Les PV sont les mêmes seul ou à quatre. Pour les runs d'avant ce changement, les temps sont retrouvés dans les PV du journal ; le DPS d'un segment reste vide si les dégâts n'ont pas été lus à ce moment.
 - **Best possible time** : somme du meilleur temps de chaque segment, toutes runs comparables confondues. Ce n'est pas la colonne PB, qui vient toujours d'une seule run.
 
 ## Nom et logo
@@ -122,7 +123,7 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 **Clé de signature :** `zek-speedrun-companion.key`, dans le dossier `.tauri` de l'utilisateur Windows. Elle ne doit jamais être publiée. Si elle est perdue, les logiciels déjà installés ne pourront plus se mettre à jour : il faut en garder une copie.
 
-La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
+La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, ou `gogmazios` pour un monstre à phases). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
 ## État au 28 décembre 2026
 

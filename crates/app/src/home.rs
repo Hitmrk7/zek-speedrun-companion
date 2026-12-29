@@ -18,7 +18,7 @@ pub struct Target {
     /// La run du PB.
     pub id: String,
     pub best_possible_ms: u32,
-    /// Le segment où il y a le plus à gagner : 0 pour 100 à 75 %, 3 pour 25 à 0 %.
+    /// Le segment où il y a le plus à gagner, à partir de 0.
     pub segment: usize,
     pub segment_gain_ms: u32,
 }
@@ -60,13 +60,13 @@ fn target(runs: &[SavedRun], group: &[usize]) -> Option<Target> {
     let records: Vec<&RunRecord> = group.iter().map(|index| &runs[*index].run).collect();
     let best_possible_ms = best_possible(&records)?;
     let gain = pb.run.final_ms?.checked_sub(best_possible_ms)?;
-    let mine = segments(&pb.run.splits()?);
+    let mine = segments(&pb.run.times()?);
     let all: Vec<_> = records
         .iter()
-        .filter_map(|run| run.splits())
-        .map(|splits| segments(&splits))
+        .filter_map(|run| run.times())
+        .map(|times| segments(&times))
         .collect();
-    let gains = (0..4).filter_map(|index| {
+    let gains = (0..mine.len()).filter_map(|index| {
         let best = all.iter().filter_map(|segments| segments[index]).min()?;
         Some((index, mine[index]? - best))
     });

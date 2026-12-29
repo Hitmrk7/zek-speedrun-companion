@@ -1,6 +1,7 @@
 //! Fausse chasse pour vérifier l'overlay sans le jeu. Seulement dans la version d'essai,
 //! avec `ZEK_SIMULATE=1` et un dossier `ZEK_LOGS` à part. `ZEK_SIMULATE=repeat` enchaîne des
 //! chasses courtes, avec assez d'attente pour que l'overlay se cache entre deux.
+//! `ZEK_SIMULATE=gogmazios` montre un monstre à phases.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,6 +19,13 @@ const GAME: f32 = 200.0;
 pub fn run(mut recorder: Recorder) {
     let mut tracker = RunTracker::new("simulation".to_owned());
     let repeat = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "repeat");
+    let gogmazios = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "gogmazios");
+    // Quête, monstre et PV.
+    let (quest_id, id, max) = if gogmazios {
+        (584, 12, 410_000.0)
+    } else {
+        (93, 26, 7_389.2)
+    };
     // Durée réelle de la chasse et délai entre deux, en secondes.
     let (real, period) = if repeat {
         (4.0, 40.0)
@@ -35,11 +43,11 @@ pub fn run(mut recorder: Recorder) {
             _ => QuestState::NoQuest,
         };
         let in_quest = state != QuestState::NoQuest;
-        let current = (7_389.2 * (1.0 - progress)).max(0.0);
+        let current = (max * (1.0 - progress)).max(0.0);
         let seen = Observation {
             quest: QuestSnapshot {
                 state,
-                quest_id: in_quest.then_some(93),
+                quest_id: in_quest.then_some(quest_id),
                 elapsed_ms: in_quest.then_some(progress.min(1.0) * GAME * 1_000.0),
                 origin: in_quest.then_some(2),
                 level: in_quest.then_some(2),
@@ -50,14 +58,11 @@ pub fn run(mut recorder: Recorder) {
             monsters: vec![
                 Monster {
                     address: 1,
-                    id: 26,
+                    id,
                     role_id: 0,
                     legendary_id: 0,
                     target_key: Some(1),
-                    health: Some(Health {
-                        current,
-                        max: 7_389.2,
-                    }),
+                    health: Some(Health { current, max }),
                     status: Some(if progress < 1.0 {
                         MonsterStatus::Alive
                     } else {

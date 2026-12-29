@@ -1,7 +1,7 @@
 //! Contenu de l'overlay, calculé à partir de la run en cours et du PB.
 
 use game_data::Database;
-use game_reader::{RunRecord, RunResult, SavedRun, SplitTimes, best_run};
+use game_reader::{RunRecord, RunResult, SavedRun, best_run};
 use serde::Serialize;
 
 use crate::view::{aligned_splits, monster_name};
@@ -35,10 +35,6 @@ pub struct OverlayView {
     pub timer_ms: u32,
     pub diff: Option<i32>,
     pub color: Color,
-}
-
-fn times(splits: &SplitTimes) -> [Option<u32>; 4] {
-    [splits.hp75, splits.hp50, splits.hp25, splits.end]
 }
 
 fn difference(time: u32, pb: u32) -> i32 {
@@ -75,20 +71,24 @@ pub fn overlay_view(
         .iter()
         .position(|monster| monster.splits.end.is_none())
         .or(run.monsters.len().checked_sub(1));
-    let mine = shown.map_or([None; 4], |index| times(&run.monsters[index].splits));
+    // Avant d'avoir vu un monstre, les paliers habituels.
+    let names = shown.map_or(&["75%", "50%", "25%", "End"][..], |index| {
+        run.monsters[index].split_names()
+    });
+    let nothing = || vec![None; names.len()];
+    let mine = shown.map_or_else(nothing, |index| run.monsters[index].times());
     let theirs = best
         .zip(shown)
         .and_then(|(best, index)| aligned_splits(run, best).into_iter().nth(index).flatten())
-        .map_or([None; 4], |splits| times(&splits));
+        .unwrap_or_else(nothing);
 
     // Un palier manqué reste vide : le palier en cours est celui après le dernier franchi.
     let next = mine
         .iter()
         .rposition(Option::is_some)
         .map_or(0, |last| last + 1);
-    let names = ["75%", "50%", "25%", "End"];
     let is_last_monster = shown.is_none_or(|index| index + 1 == run.monsters.len());
-    let rows: Vec<_> = (0..4)
+    let rows: Vec<_> = (0..names.len())
         .map(|index| {
             let diff = mine[index]
                 .zip(theirs[index])
@@ -99,7 +99,7 @@ pub fn overlay_view(
                 time: mine[index],
                 diff,
                 color: match diff {
-                    Some(_) if is_pb && index == 3 && is_last_monster => Color::Pb,
+                    Some(_) if is_pb && index + 1 == names.len() && is_last_monster => Color::Pb,
                     Some(diff) => sign_color(diff),
                     None => Color::White,
                 },
@@ -112,7 +112,7 @@ pub fn overlay_view(
     // et que le retard dépasse cet écart : on est alors en train de perdre du temps.
     let timer_ms = run.kill_ms.or(run.official_ms).unwrap_or(elapsed_ms);
     let last_diff = rows.iter().rev().find_map(|row| row.diff);
-    let live_diff = (!finished && next < 4)
+    let live_diff = (!finished && next < names.len())
         .then(|| theirs[next])
         .flatten()
         .map(|pb| difference(timer_ms, pb))

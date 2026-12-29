@@ -16,7 +16,11 @@ export function diff(ms) {
   return sign + time(Math.abs(ms));
 }
 
-export const SPLITS = [['75%', 'hp75'], ['50%', 'hp50'], ['25%', 'hp25'], ['End', 'end']];
+/** '100 to 75%', '75 to 50%'… The splits are not the same for every monster. */
+export function segmentNames(monster) {
+  const bounds = ['100', ...monster.split_names.slice(0, -1).map((name) => name.replace('%', '')), '0'];
+  return bounds.slice(1).map((end, index) => `${bounds[index]} to ${end}%`);
+}
 
 /** Creates an element. Children are always added as text or nodes, never as HTML. */
 export function h(tag, attributes = {}, ...children) {

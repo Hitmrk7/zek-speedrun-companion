@@ -1,7 +1,6 @@
-import { DASH, SPLITS, diff, h, icon, time } from './format.js';
+import { DASH, diff, h, icon, segmentNames, time } from './format.js';
 import { playersText } from './list.js';
 
-export const SEGMENTS = ['100 to 75%', '75 to 50%', '50 to 25%', '25 to 0%'];
 const tone = (ms) => (ms == null ? '' : ms <= 0 ? 'ahead' : 'behind');
 const subtract = (a, b) => (a == null || b == null ? null : a - b);
 
@@ -56,31 +55,31 @@ function header(run, best, details, owner) {
     h('p', { class: 'run-meta' }, [owner && `Run by ${owner}`, order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
-/** `dps`: damage per second from the previous split to this one. Missing from older runs. */
-function splitsTable(mine, theirs, dps) {
+/** `segment_dps`: damage per second from the previous split to this one. Missing from older runs. */
+function splitsTable(monster, theirs) {
+  const { splits: mine, segment_dps: dps } = monster;
+  const segments = segmentNames(monster);
   const known = dps.some((value) => value != null);
   return h('table', { class: known ? 'splits with-dps' : 'splits' },
     h('thead', {}, h('tr', {}, ['HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS'].filter(Boolean).map((label) => h('th', { scope: 'col' }, label)))),
-    h('tbody', {}, SPLITS.map(([label, key], index) => {
-      const gap = subtract(mine[key], theirs?.[key]);
-      return h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'muted' }, time(theirs?.[key])),
-        h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[key])),
-        known && h('td', { title: SEGMENTS[index] }, dps[index]?.toLocaleString('en-US') ?? DASH));
+    h('tbody', {}, monster.split_names.map((label, index) => {
+      const gap = subtract(mine[index], theirs?.[index]);
+      return h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'muted' }, time(theirs?.[index])),
+        h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[index])),
+        known && h('td', { title: segments[index] }, dps[index]?.toLocaleString('en-US') ?? DASH));
     })));
 }
 
-function segmentBars(mine, theirs) {
-  const lengths = (splits) => {
-    const times = [0, ...SPLITS.map(([, key]) => splits[key])];
-    return SEGMENTS.map((_, index) => subtract(times[index + 1], times[index]));
-  };
-  const [a, b] = [lengths(mine), lengths(theirs)];
+function segmentBars(monster, theirs) {
+  const names = segmentNames(monster);
+  const lengths = (splits) => splits.map((end, index) => subtract(end, index === 0 ? 0 : splits[index - 1]));
+  const [a, b] = [lengths(monster.splits), lengths(theirs)];
   const gaps = a.map((value, index) => subtract(value, b[index]));
-  // Same scale for the four bars: 16 seconds, or more if a gap is bigger.
+  // Same scale for all the bars: 16 seconds, or more if a gap is bigger.
   const scale = Math.max(16000, ...gaps.map((gap) => Math.abs(gap ?? 0)));
   return h('div', { class: 'segments' }, gaps.map((gap, index) => {
     const width = Math.abs(gap ?? 0) / scale * 50;
-    return h('div', { class: 'segment' }, h('span', {}, SEGMENTS[index]),
+    return h('div', { class: 'segment' }, h('span', {}, names[index]),
       h('div', { class: 'bar' },
         h('div', { class: `fill ${tone(gap)}`, style: `left:${gap < 0 ? 50 - width : 50}%;width:${width}%` }),
         h('div', { class: 'middle' })),
@@ -191,13 +190,13 @@ export function runPage(details, { load, saveNote, owner }) {
       const theirs = compared?.splits[index];
       return [
         run.monsters.length > 1 && h('h3', {}, monster.name),
-        splitsTable(monster.splits, theirs, monster.segment_dps),
+        splitsTable(monster, theirs),
       ].filter(Boolean);
     }));
     segmentsBlock.hidden = !compared;
     segments.replaceChildren(...run.monsters.flatMap((monster, index) => {
       const theirs = compared?.splits[index];
-      return theirs ? [run.monsters.length > 1 && h('h3', {}, monster.name), segmentBars(monster.splits, theirs)].filter(Boolean) : [];
+      return theirs ? [run.monsters.length > 1 && h('h3', {}, monster.name), segmentBars(monster, theirs)].filter(Boolean) : [];
     }));
     tip.hidden = true;
     equipment.replaceChildren(...details.equipment.map((piece) => pieceRow(piece, active ? otherDetails.equipment : null, tip)));

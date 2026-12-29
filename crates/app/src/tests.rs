@@ -2,7 +2,7 @@
 
 use game_data::Database;
 use game_reader::{
-    EquipSlot, Equipment, EquippedItem, MonsterRecord, MonsterStatus, RunRecord, RunResult,
+    EquipSlot, Equipment, EquippedItem, MonsterRecord, MonsterStatus, Phases, RunRecord, RunResult,
     SavedRun, SplitTimes, Weapon,
 };
 
@@ -29,6 +29,7 @@ fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
         outcome: (times[3] > 0).then_some(MonsterStatus::Dead),
         splits: splits(times),
         damage_at_splits: None,
+        phases: None,
     }
 }
 
@@ -281,6 +282,48 @@ fn the_overlay_is_gold_only_for_a_finished_pb() {
 
     let first = overlay_view(&database, &[], &run(PB), 0, true);
     assert_eq!((first.color, first.diff), (Color::Pb, None));
+}
+
+#[test]
+fn gogmazios_is_shown_and_compared_by_phase() {
+    let database = Database::load().unwrap();
+    let hunt = |phases: [u32; 2], end: u32| {
+        let mut hunt = run([1, 2, 3, end]);
+        hunt.monsters[0].id = 12;
+        hunt.monsters[0].phases = Some(Phases {
+            times: phases.map(|time| (time > 0).then_some(time)),
+            damage: None,
+        });
+        hunt
+    };
+    let runs = save([
+        hunt([300_000, 500_000], 1_000_000),
+        hunt([280_000, 510_000], 1_100_000),
+    ]);
+    let page = details(&database, &runs, 0, String::new());
+    let monster = &page.run.monsters[0];
+    assert_eq!(monster.name, "Gogmazios");
+    assert_eq!(monster.split_names, ["87%", "46.5%", "End"]);
+    assert_eq!(
+        monster.splits,
+        [300_000, 500_000, 1_000_000].map(Some).to_vec()
+    );
+    // 280 + 200 + 500 secondes.
+    assert_eq!(page.best_possible_ms, Some(980_000));
+
+    let mut now = hunt([290_000, 0], 0);
+    now.result = RunResult::Interrupted;
+    let view = overlay_view(&database, &runs, &now, 400_000, false);
+    let rows: Vec<_> = view.rows.iter().map(|row| (row.name, row.pb)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("87%", Some(300_000)),
+            ("46.5%", Some(500_000)),
+            ("End", Some(1_000_000))
+        ]
+    );
+    assert_eq!((view.diff, view.rows[1].current), (Some(-10_000), true));
 }
 
 #[test]

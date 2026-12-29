@@ -2,8 +2,7 @@
 
 use game_data::{Database, SkillGrant, SkillKind, weapon_kind};
 use game_reader::{
-    EquipSlot, EquippedItem, MonsterRecord, RunRecord, RunResult, SavedRun, SplitTimes, Weapon,
-    best_run,
+    EquipSlot, EquippedItem, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon, best_run,
 };
 use serde::Serialize;
 
@@ -14,9 +13,11 @@ pub struct MonsterView {
     pub icon: String,
     pub max_health: Option<f32>,
     pub captured: bool,
-    pub splits: SplitTimes,
+    /// Noms et temps des paliers. Leur nombre dépend du monstre.
+    pub split_names: &'static [&'static str],
+    pub splits: Vec<Option<u32>>,
     /// Dégâts par seconde de l'auteur de la run, pour chaque segment.
-    pub segment_dps: [Option<u32>; 4],
+    pub segment_dps: Vec<Option<u32>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -67,7 +68,7 @@ pub struct Comparison {
     pub pb: PbStatus,
     pub final_ms: Option<u32>,
     /// Paliers dans le même ordre que les monstres de la run affichée.
-    pub splits: Vec<Option<SplitTimes>>,
+    pub splits: Vec<Option<Vec<Option<u32>>>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -210,7 +211,8 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
                 icon: format!("monster-{}", monster.id),
                 max_health: monster.max_health,
                 captured: monster.outcome == Some(game_reader::MonsterStatus::Captured),
-                splits: monster.splits,
+                split_names: monster.split_names(),
+                splits: monster.times(),
                 segment_dps: run.segment_dps(monster),
             })
             .collect(),
@@ -232,7 +234,7 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
 
 /// Les paliers de `other`, dans l'ordre des monstres de `run`. Deux monstres identiques sont
 /// associés dans leur ordre d'apparition.
-pub fn aligned_splits(run: &RunRecord, other: &RunRecord) -> Vec<Option<SplitTimes>> {
+pub fn aligned_splits(run: &RunRecord, other: &RunRecord) -> Vec<Option<Vec<Option<u32>>>> {
     let identity = |monster: &MonsterRecord| (monster.id, monster.role_id, monster.legendary_id);
     let mut left: Vec<_> = other.monsters.iter().collect();
     run.monsters
@@ -241,24 +243,26 @@ pub fn aligned_splits(run: &RunRecord, other: &RunRecord) -> Vec<Option<SplitTim
             let found = left
                 .iter()
                 .position(|other| identity(other) == identity(monster))?;
-            Some(left.remove(found).splits)
+            Some(left.remove(found).times())
         })
         .collect()
 }
 
-/// Durée des quatre segments. `None` pour un segment dont une borne manque.
-pub fn segments(splits: &SplitTimes) -> [Option<u32>; 4] {
-    let times = [Some(0), splits.hp75, splits.hp50, splits.hp25, splits.end];
-    std::array::from_fn(|index| times[index + 1]?.checked_sub(times[index]?))
+/// Durée de chaque segment. `None` pour un segment dont une borne manque.
+pub fn segments(times: &[Option<u32>]) -> Vec<Option<u32>> {
+    let starts = std::iter::once(&Some(0)).chain(times);
+    let length = |(start, end): (&Option<u32>, &Option<u32>)| (*end)?.checked_sub((*start)?);
+    starts.zip(times).map(length).collect()
 }
 
 pub fn best_possible(runs: &[&RunRecord]) -> Option<u32> {
     let all: Vec<_> = runs
         .iter()
-        .filter_map(|run| run.splits())
-        .map(|splits| segments(&splits))
+        .filter_map(|run| run.times())
+        .map(|times| segments(&times))
         .collect();
-    (0..4)
+    // Des runs comparables ont le même monstre, donc les mêmes segments.
+    (0..all.first()?.len())
         .map(|index| all.iter().filter_map(|segments| segments[index]).min())
         .sum()
 }
@@ -365,9 +369,14 @@ pub fn details(database: &Database, runs: &[SavedRun], index: usize, note: Strin
                 splits: aligned_splits(run, other_run),
             }
         })
-        // Une run arrêtée avant 75 % n'a rien à comparer.
+        // Une run arrêtée avant le premier palier n'a rien à comparer.
         .filter(|other| {
-            let reached = |splits: &SplitTimes| splits.hp75.or(splits.end).is_some();
+            let reached = |times: &Vec<Option<u32>>| {
+                [times.first(), times.last()]
+                    .into_iter()
+                    .flatten()
+                    .any(Option::is_some)
+            };
             other.final_ms.is_some() || other.splits.iter().flatten().any(reached)
         })
         .collect();

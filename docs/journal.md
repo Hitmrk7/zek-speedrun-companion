@@ -14,6 +14,8 @@ Tous les temps viennent du chrono du jeu, en millisecondes. Le jeu est lu enviro
 - **Temps final** (`final_ms`) : la mort ou la capture (`kill_ms`). Le chrono de fin de quête (`official_ms`) est noté à part, et ne sert que si la mort n'a pas été vue.
 - **Palier** : confirmé par deux lectures de suite, mais daté de la première.
 - **Palier manqué** : s'il est franchi sans être observé (programme lancé en cours de chasse, plus d'une seconde sans lecture), il reste vide au lieu d'être approximatif.
+- **Gogmazios** : le début des phases 2 et 3 est dans `phases`, avec les dégâts à ces instants. Les paliers 75, 50 et 25 % restent aussi dans le fichier, pour les versions d'avant. Un journal sans `phases` est complété à la lecture avec ses lignes `health`, sans modifier le fichier.
+- **Mort non signalée** : si la quête est réussie et que les PV sont à zéro, le monstre est compté mort à la dernière lecture.
 - **Capture** : un palier jamais atteint reste vide.
 - **Changement d'arme** : l'arme en main au départ compte pour le PB. Toutes les armes utilisées sont notées.
 - **Joueurs** : le plus grand nombre vu pendant la run.

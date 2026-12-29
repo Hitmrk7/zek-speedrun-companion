@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Monster, MonsterStatus};
 
-pub const SPLIT_PERCENTS: [u8; 3] = [75, 50, 25];
+const SPLIT_PERCENTS: [f64; 3] = [75.0, 50.0, 25.0];
+/// Gogmazios (410 000 PV) change de phase à 356 700 puis 190 650 PV.
+const PHASE_PERCENTS: [f64; 2] = [87.0, 46.5];
 
 /// Au-delà de ce trou sans lecture, l'instant exact d'un passage est inconnu.
 pub const MAX_GAP_MS: u32 = 1_000;
@@ -35,6 +37,37 @@ enum Threshold {
     Missed,
 }
 
+impl Threshold {
+    fn time(self) -> Option<u32> {
+        match self {
+            Self::Reached(at) => Some(at),
+            _ => None,
+        }
+    }
+}
+
+fn is_below(current: f32, max: f32, percent: f64) -> bool {
+    f64::from(current) * 100.0 <= f64::from(max) * percent
+}
+
+/// Début des phases 2 et 3, retrouvé dans les PV d'un journal : (temps, PV, PV max).
+/// Un journal ne garde que les changements de PV, d'où un écart permis plus grand qu'en direct.
+pub fn phases_from_log(readings: &[(u32, f32, f32)]) -> [Option<u32>; 2] {
+    const MAX_LOG_GAP_MS: u32 = 30_000;
+    PHASE_PERCENTS.map(|percent| {
+        let below = |index: usize| {
+            readings
+                .get(index)
+                .is_none_or(|(_, current, max)| is_below(*current, *max, percent))
+        };
+        // Comme en direct, une seule lecture sous le seuil ne suffit pas.
+        let index = (0..readings.len()).find(|index| below(*index) && below(index + 1))?;
+        let (at, ..) = readings[index];
+        let (before, ..) = *readings.get(index.checked_sub(1)?)?;
+        (at.checked_sub(before)? <= MAX_LOG_GAP_MS).then_some(at)
+    })
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Ending {
     status: MonsterStatus,
@@ -46,7 +79,10 @@ struct Ending {
 #[derive(Debug, Clone)]
 pub struct TargetTracker {
     thresholds: [Threshold; 3],
+    /// Suivis pour tous les monstres, utiles seulement à ceux qui ont des phases.
+    phases: [Threshold; 2],
     last_health_at: Option<u32>,
+    last_health: Option<f32>,
     max_health: Option<f32>,
     ending: Option<Ending>,
 }
@@ -55,7 +91,9 @@ impl Default for TargetTracker {
     fn default() -> Self {
         Self {
             thresholds: [Threshold::Waiting; 3],
+            phases: [Threshold::Waiting; 2],
             last_health_at: None,
+            last_health: None,
             max_health: None,
             ending: None,
         }
@@ -66,9 +104,10 @@ impl TargetTracker {
     pub fn update(&mut self, now: u32, monster: &Monster) {
         if let Some(health) = monster.health.filter(|health| health.is_plausible()) {
             let observed = self.observed_until(now);
-            for (threshold, percent) in self.thresholds.iter_mut().zip(SPLIT_PERCENTS) {
-                let below =
-                    f64::from(health.current) * 100.0 <= f64::from(health.max) * f64::from(percent);
+            let thresholds = self.thresholds.iter_mut().zip(SPLIT_PERCENTS);
+            let phases = self.phases.iter_mut().zip(PHASE_PERCENTS);
+            for (threshold, percent) in thresholds.chain(phases) {
+                let below = is_below(health.current, health.max, percent);
                 *threshold = match *threshold {
                     Threshold::Waiting if below && !observed => Threshold::Missed,
                     Threshold::Waiting if below => Threshold::Pending(now),
@@ -78,6 +117,7 @@ impl TargetTracker {
                 };
             }
             self.last_health_at = Some(now);
+            self.last_health = Some(health.current);
             self.max_health = Some(health.max);
         }
         match monster.status {
@@ -104,6 +144,14 @@ impl TargetTracker {
 
     /// La quête est réussie : une fin ou un palier vu une seule fois est confirmé.
     pub fn confirm_success(&mut self) {
+        // Le jeu peut finir la quête avant de signaler la mort : les PV à zéro suffisent alors.
+        if self.ending.is_none() && self.last_health == Some(0.0) {
+            self.ending = self.last_health_at.map(|at| Ending {
+                status: MonsterStatus::Dead,
+                at,
+                confirmed: true,
+            });
+        }
         let Some(ending) = &mut self.ending else {
             self.confirm_pending();
             return;
@@ -118,7 +166,7 @@ impl TargetTracker {
             } else {
                 Threshold::Missed
             };
-            for threshold in &mut self.thresholds {
+            for threshold in self.thresholds.iter_mut().chain(&mut self.phases) {
                 if *threshold == Threshold::Waiting {
                     *threshold = missing;
                 }
@@ -127,7 +175,7 @@ impl TargetTracker {
     }
 
     fn confirm_pending(&mut self) {
-        for threshold in &mut self.thresholds {
+        for threshold in self.thresholds.iter_mut().chain(&mut self.phases) {
             if let Threshold::Pending(at) = *threshold {
                 *threshold = Threshold::Reached(at);
             }
@@ -135,16 +183,18 @@ impl TargetTracker {
     }
 
     pub fn splits(&self) -> SplitTimes {
-        let [hp75, hp50, hp25] = self.thresholds.map(|threshold| match threshold {
-            Threshold::Reached(at) => Some(at),
-            _ => None,
-        });
+        let [hp75, hp50, hp25] = self.thresholds.map(Threshold::time);
         SplitTimes {
             hp75,
             hp50,
             hp25,
             end: self.ending.filter(|end| end.confirmed).map(|end| end.at),
         }
+    }
+
+    /// Début des phases 2 et 3.
+    pub fn phases(&self) -> [Option<u32>; 2] {
+        self.phases.map(Threshold::time)
     }
 
     /// Mort ou capture confirmée.
@@ -272,6 +322,30 @@ pub mod tests {
             }
         );
         assert_eq!(tracker.outcome(), Some(MonsterStatus::Dead));
+    }
+
+    #[test]
+    fn phases_start_at_their_own_health() {
+        let mut tracker = play(&[
+            (0, 100.0),
+            (20, 87.1),
+            (40, 87.0),
+            (60, 60.0),
+            (80, 46.6),
+            (100, 43.1),
+            (120, 43.1),
+        ]);
+        assert_eq!(tracker.phases(), [Some(40), Some(100)]);
+        // Quête réussie, PV à zéro, mais mort pas encore signalée par le jeu.
+        tracker.update(140, &monster(0.0, MonsterStatus::Alive));
+        assert_eq!(tracker.splits().end, None);
+        tracker.confirm_success();
+        assert_eq!(tracker.splits().end, Some(140));
+        assert_eq!(tracker.outcome(), Some(MonsterStatus::Dead));
+        // Des PV restants ne sont pas une mort.
+        let mut alive = play(&[(0, 100.0), (20, 1.0), (40, 1.0)]);
+        alive.confirm_success();
+        assert_eq!(alive.splits().end, None);
     }
 
     #[test]

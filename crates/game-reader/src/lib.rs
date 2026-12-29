@@ -34,6 +34,7 @@ pub use process::{AttachError, GameProcess};
 pub use quest::{QuestSnapshot, QuestState, read_quest, read_quest_targets};
 pub use reader::GameReader;
 pub use run::{
-    HuntKey, MonsterRecord, Observation, RunEvent, RunRecord, RunResult, RunTracker, best_run,
+    HuntKey, MonsterRecord, Observation, Phases, RunEvent, RunRecord, RunResult, RunTracker,
+    best_run,
 };
-pub use splits::{SPLIT_PERCENTS, SplitTimes, TargetTracker};
+pub use splits::{SplitTimes, TargetTracker};

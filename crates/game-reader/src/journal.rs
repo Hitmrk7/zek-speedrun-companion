@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
-use crate::{RunEvent, RunRecord};
+use crate::splits::{MAX_GAP_MS, phases_from_log};
+use crate::{MonsterStatus, Phases, RunEvent, RunRecord, RunResult};
 
 /// Date et heure du PC.
 #[derive(Clone, Copy)]
@@ -73,8 +74,64 @@ impl SavedRun {
     pub fn parse(id: String, text: &str) -> Option<serde_json::Result<Self>> {
         // La fin de run est toujours la dernière ligne ; elle manque si la run a été coupée.
         let last = text.lines().last()?;
-        last.contains(r#""type":"run_finished""#)
-            .then(|| serde_json::from_str(last).map(|run| Self { id, run }))
+        last.contains(r#""type":"run_finished""#).then(|| {
+            let mut run = serde_json::from_str(last)?;
+            complete(&mut run, text);
+            Ok(Self { id, run })
+        })
+    }
+}
+
+/// Une ligne de PV du journal.
+#[derive(Deserialize)]
+struct HealthLine {
+    quest_ms: u32,
+    target_key: i32,
+    current: f32,
+    max: f32,
+}
+
+/// Retrouve dans les PV ce que les versions d'avant n'enregistraient pas : les phases de
+/// Gogmazios, et la mort quand le jeu a fini la quête avant de la signaler.
+fn complete(run: &mut RunRecord, text: &str) {
+    let lost_end = run.result == RunResult::Cleared
+        && matches!(run.monsters.as_slice(), [monster] if monster.splits.end.is_none());
+    let lost_phases =
+        |monster: &crate::MonsterRecord| monster.has_phases() && monster.phases.is_none();
+    if !lost_end && !run.monsters.iter().any(lost_phases) {
+        return;
+    }
+    let lines: Vec<HealthLine> = text
+        .lines()
+        .filter(|line| line.contains(r#""type":"health""#))
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    for monster in &mut run.monsters {
+        let readings: Vec<_> = lines
+            .iter()
+            .filter(|line| line.target_key == monster.target_key)
+            .map(|line| (line.quest_ms, line.current, line.max))
+            .collect();
+        if lost_phases(monster) {
+            monster.phases = Some(Phases {
+                times: phases_from_log(&readings),
+                damage: None,
+            });
+        }
+        if lost_end
+            && let Some(&(at, 0.0, _)) = readings.last()
+            && run
+                .official_ms
+                .is_some_and(|official| official.abs_diff(at) <= MAX_GAP_MS)
+        {
+            monster.splits.end = Some(at);
+            monster.outcome = Some(MonsterStatus::Dead);
+            if let Some(damage) = &mut monster.damage_at_splits {
+                damage[3] = run.damage;
+            }
+            run.kill_ms = Some(at);
+            run.final_ms = Some(at);
+        }
     }
 }
 
@@ -162,7 +219,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MonsterRecord, MonsterStatus, RunResult, SplitTimes, Weapon};
+    use crate::{MonsterRecord, SplitTimes, Weapon};
 
     fn run() -> RunRecord {
         RunRecord {
@@ -199,6 +256,7 @@ mod tests {
                     end: Some(75_929),
                 },
                 damage_at_splits: None,
+                phases: None,
             }],
             rejected_health_readings: 2,
         }
@@ -214,6 +272,59 @@ mod tests {
         let monster = old["monsters"][0].as_object_mut().unwrap();
         monster.remove("damage_at_splits").unwrap();
         assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), run());
+    }
+
+    /// Une chasse d'avant la 0.9.0 : les phases et la mort viennent des lignes de PV.
+    #[test]
+    fn an_old_gogmazios_run_gets_its_phases_from_the_log() {
+        let mut old = run();
+        (old.kill_ms, old.damage) = (None, Some(9_000));
+        let monster = &mut old.monsters[0];
+        (monster.id, monster.outcome) = (12, None);
+        monster.splits.end = None;
+        monster.damage_at_splits = Some([Some(1_000), None, Some(5_000), None]);
+        let log = |healths: &[(u32, f32)]| {
+            let mut text = String::new();
+            for (quest_ms, current) in healths {
+                text += &format!(
+                    r#"{{"date":"","quest_ms":{quest_ms},"type":"health","target_key":7,"current":{current:?},"max":410000.0}}"#
+                );
+                text.push('\n');
+            }
+            let mut last = serde_json::to_value(&old).unwrap();
+            last["type"] = "run_finished".into();
+            // `type` doit suivre la date et le temps, comme dans un vrai journal.
+            text + &last.to_string()
+        };
+        let text = log(&[
+            (1_000, 410_000.0),
+            (15_000, 356_701.0),
+            (16_000, 356_700.0),
+            (50_000, 200_000.0),
+            (60_000, 176_710.0),
+            (75_900, 0.0),
+        ]);
+        let read = |text: &str| SavedRun::parse("a".to_owned(), text).unwrap().unwrap().run;
+        let found = read(&text);
+        assert_eq!(
+            found.times(),
+            Some([16_000, 60_000, 75_900].map(Some).to_vec())
+        );
+        assert_eq!(
+            (found.final_ms, found.kill_ms),
+            (Some(75_900), Some(75_900))
+        );
+        assert_eq!(found.monsters[0].outcome, Some(MonsterStatus::Dead));
+        // 4 000 dégâts en 15,9 s.
+        assert_eq!(
+            found.segment_dps(&found.monsters[0]),
+            [None, None, Some(252)]
+        );
+
+        // Trop longtemps sans PV avant le passage, ou PV pas à zéro : rien d'inventé.
+        let found = read(&log(&[(1_000, 410_000.0), (60_000, 100.0), (75_900, 1.0)]));
+        assert_eq!(found.times(), Some(vec![None; 3]));
+        assert_eq!(found.kill_ms, None);
     }
 
     #[test]
