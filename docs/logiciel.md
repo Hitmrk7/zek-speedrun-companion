@@ -30,7 +30,7 @@ Le logiciel s'installe avec `Hunting-Companion-…-setup.exe` et s'ouvre depuis 
 
 ## Nom et logo
 
-Le logiciel s'appelle « Hunting Companion » depuis la version qui suit la 0.7.0 (avant : « Zek Speedrun Companion »).
+Le logiciel s'appelle « Hunting Companion » depuis la 0.8.0 (avant : « Zek Speedrun Companion »).
 
 - **À côté du logo**, dans la fenêtre et dans l'animation d'ouverture : le pseudo du compte. Sans compte : « Hunting Companion ». Un pseudo long est écrit plus petit, puis coupé. Côté logiciel : `ui/brand.js` et `ui/intro.js`.
 - **Gardent l'ancien nom exprès** : l'identifiant `perso.zek-speedrun-companion` (il décide du dossier des runs), le dépôt GitHub (adresse des mises à jour), l'adresse du serveur, la clé de signature et le nom du programme. Les changer ferait perdre des données ou les mises à jour.
