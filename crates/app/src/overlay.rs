@@ -4,7 +4,7 @@ use game_data::Database;
 use game_reader::{RunRecord, RunResult, SavedRun, best_run};
 use serde::Serialize;
 
-use crate::view::{aligned_splits, fight_times, hero_names, monster_name};
+use crate::view::{aligned_splits, hero_names, monster_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +22,8 @@ pub struct Row {
     pub pb: Option<u32>,
     pub time: Option<u32>,
     pub diff: Option<i32>,
+    /// Seulement si les lignes sont des monstres : DPS du joueur depuis la mort d'avant.
+    pub dps: Option<u32>,
     pub color: Color,
     /// Le prochain palier à atteindre.
     pub current: bool,
@@ -31,7 +33,7 @@ pub struct Row {
 pub struct OverlayView {
     pub title: String,
     pub status: String,
-    /// Une ligne par monstre, avec la durée de son combat, au lieu des PV d'un seul.
+    /// Une ligne par monstre, avec le chrono de la quête à sa mort, au lieu des PV d'un seul.
     pub by_monster: bool,
     pub rows: Vec<Row>,
     pub timer_ms: u32,
@@ -76,7 +78,7 @@ pub fn overlay_view(
         .or(run.monsters.len().checked_sub(1))
         .filter(|_| !by_monster);
     let names = if by_monster {
-        hero_names(database)
+        hero_names(database, run)
     } else {
         // Avant d'avoir vu un monstre, les paliers habituels.
         let names = shown.map_or(&["75%", "50%", "25%", "End"][..], |index| {
@@ -87,13 +89,18 @@ pub fn overlay_view(
     let nothing = || vec![None; names.len()];
     let mine = match shown {
         Some(index) => run.monsters[index].times(),
-        None if by_monster => fight_times(run),
-        None => nothing(),
+        None => run.times().filter(|_| by_monster).unwrap_or_else(nothing),
     };
     let theirs = best
         .zip(shown.or(by_monster.then_some(0)))
         .and_then(|(best, index)| aligned_splits(run, best).into_iter().nth(index).flatten())
         .unwrap_or_else(nothing);
+
+    let dps = if by_monster {
+        run.hero_dps()
+    } else {
+        Vec::new()
+    };
 
     // Un palier manqué reste vide : le palier en cours est celui après le dernier franchi.
     let next = mine
@@ -111,19 +118,18 @@ pub fn overlay_view(
                 pb: theirs[index],
                 time: mine[index],
                 diff,
+                dps: dps.get(index).copied().flatten(),
                 color: match diff {
-                    Some(_)
-                        if is_pb && !by_monster && index + 1 == names.len() && is_last_monster =>
-                    {
-                        Color::Pb
-                    }
+                    Some(_) if is_pb && index + 1 == names.len() && is_last_monster => Color::Pb,
                     Some(diff) => sign_color(diff),
                     None => Color::White,
                 },
                 current: !finished
                     && if by_monster {
                         // Tous ceux qui sont là : ils peuvent être plusieurs.
-                        run.hero_monsters()[index].is_some_and(|it| it.splits.end.is_none())
+                        run.hero_monsters()[index]
+                            .1
+                            .is_some_and(|it| it.splits.end.is_none())
                     } else {
                         index == next
                     },
@@ -134,15 +140,11 @@ pub fn overlay_view(
     // L'écart affiché est celui du dernier palier, sauf si le PB aurait déjà franchi le suivant
     // et que le retard dépasse cet écart : on est alors en train de perdre du temps.
     let timer_ms = run.kill_ms.or(run.official_ms).unwrap_or(elapsed_ms);
-    // Des combats indépendants ne disent pas où en est la quête : seul le temps final compte.
     let last_diff = rows.iter().rev().find_map(|row| row.diff);
-    let last_diff = last_diff.filter(|_| !by_monster);
-    let next_pb = if by_monster {
-        best.and_then(|best| best.final_ms)
-    } else {
-        theirs.get(next).copied().flatten()
-    };
-    let live_diff = next_pb
+    let live_diff = theirs
+        .get(next)
+        .copied()
+        .flatten()
         .filter(|_| !finished)
         .map(|pb| difference(timer_ms, pb))
         .filter(|live| *live > 0 && last_diff.is_none_or(|last| *live > last));

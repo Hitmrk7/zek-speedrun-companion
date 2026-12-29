@@ -50,20 +50,19 @@ function header(run, best, details, owner) {
       h('div', { class: `big ${run.final_ms == null ? 'muted' : color}` }, whole, tenth && h('span', {}, `.${tenth}`)),
       h('div', { class: 'verdict' }, h('b', { class: color }, label), h('span', { class: detailColor || 'muted' }, detail))),
     h('dl', { class: 'facts' },
-      // Monsters fought at the same time: their best times do not add up.
-      !wholeQuest && h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
+      h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
       h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms))),
       run.dps != null && run.damage != null && h('div', {}, h('dt', {}, owner ? 'Average DPS' : 'Your average DPS'), h('dd', {}, run.dps.toLocaleString('en-US')),
         h('dd', { class: 'total' }, `${run.damage.toLocaleString('en-US')} damage`))),
     h('p', { class: 'run-meta' }, [owner && `Run by ${owner}`, order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
-/** `dps`: damage per second from the previous split to this one, or during the fight with this monster. Missing from older runs. */
+/** `dps`: damage per second from the previous split to this one. Missing from older runs. */
 function splitsTable(table, theirs) {
   const { times: mine, dps } = table;
   const segments = segmentNames(table);
   const known = dps.some((value) => value != null);
-  return h('table', { class: ['splits', known && 'with-dps', table.by_monster && 'by-monster'].filter(Boolean).join(' ') },
+  return h('table', { class: known ? 'splits with-dps' : 'splits' },
     h('thead', {}, h('tr', {}, [table.by_monster ? 'Monster' : 'HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS'].filter(Boolean).map((label) => h('th', { scope: 'col' }, label)))),
     h('tbody', {}, table.names.map((label, index) => {
       const gap = subtract(mine[index], theirs?.[index]);
@@ -75,8 +74,7 @@ function splitsTable(table, theirs) {
 
 function segmentBars(table, theirs) {
   const names = segmentNames(table);
-  // One fight per monster: the times are lengths already.
-  const lengths = (splits) => table.by_monster ? splits : splits.map((end, index) => subtract(end, index === 0 ? 0 : splits[index - 1]));
+  const lengths = (splits) => splits.map((end, index) => subtract(end, index === 0 ? 0 : splits[index - 1]));
   const [a, b] = [lengths(table.times), lengths(theirs)];
   const gaps = a.map((value, index) => subtract(value, b[index]));
   // Same scale for all the bars: 16 seconds, or more if a gap is bigger.

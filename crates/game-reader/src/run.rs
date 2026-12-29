@@ -44,20 +44,11 @@ pub enum RunResult {
 
 /// Identifiant de Gogmazios : ses segments sont ses trois phases.
 const GOGMAZIOS: i32 = 12;
-/// « Proof of a Hero » : ses monstres arrivent au fil de la quête, parfois à plusieurs. Chacun est
-/// un segment, indépendant des autres.
+/// « Proof of a Hero » : ses monstres arrivent l'un après l'autre, le suivant avant la mort du
+/// précédent. Chaque mort est un palier de la quête.
 const PROOF_OF_A_HERO: i32 = 579;
-/// Rey Dau, Uth Duna, Nu Udra et Arkveld.
-pub const HERO_MONSTERS: [i32; 4] = [23, 24, 25, 27];
-
-/// Premier coup reçu par un monstre : début de son segment.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FirstHit {
-    /// `None` si le monstre était déjà blessé quand il a été vu.
-    pub time: Option<u32>,
-    /// Dégâts du joueur local depuis le début de la quête, à cet instant.
-    pub damage: Option<u32>,
-}
+/// Rey Dau, Uth Duna, Nu Udra et Arkveld, dans l'ordre de la quête.
+const HERO_MONSTERS: [i32; 4] = [23, 24, 25, 27];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Phases {
@@ -83,10 +74,6 @@ pub struct MonsterRecord {
     /// les PV : `SavedRun::parse` les retrouve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phases: Option<Phases>,
-    /// Seulement quand chaque monstre est un segment. Absent des journaux d'avant la 1.0.1 :
-    /// `SavedRun::parse` le retrouve dans les PV.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_hit: Option<FirstHit>,
 }
 
 impl MonsterRecord {
@@ -115,11 +102,6 @@ impl MonsterRecord {
         } else {
             self.splits.all().to_vec()
         }
-    }
-
-    /// Durée du combat, du premier coup reçu à la mort.
-    pub fn fight_ms(&self) -> Option<u32> {
-        self.splits.end?.checked_sub(self.first_hit?.time?)
     }
 
     /// Dégâts du joueur local à chaque palier affiché.
@@ -205,20 +187,32 @@ struct PbKey {
 }
 
 impl RunRecord {
-    /// Vrai si chaque monstre est un segment, au lieu des PV de chacun.
+    /// Vrai si les paliers de la run sont les morts de ses monstres, et non les PV de chacun.
     pub fn is_by_monster(&self) -> bool {
         self.quest_id == PROOF_OF_A_HERO
     }
 
-    /// Les monstres de la quête, toujours dans le même ordre. `None` : pas encore vu.
-    pub fn hero_monsters(&self) -> [Option<&MonsterRecord>; HERO_MONSTERS.len()] {
-        HERO_MONSTERS.map(|id| self.monsters.iter().find(|monster| monster.id == id))
+    /// Identifiant de chaque monstre de la quête, et ce qui en a été vu. Dans l'ordre de la quête,
+    /// sauf si deux monstres sont morts dans l'autre sens : leurs temps doivent se suivre.
+    pub fn hero_monsters(&self) -> [(i32, Option<&MonsterRecord>); HERO_MONSTERS.len()] {
+        let mut rows =
+            HERO_MONSTERS.map(|id| (id, self.monsters.iter().find(|monster| monster.id == id)));
+        let end = |row: &(i32, Option<&MonsterRecord>)| row.1.and_then(|it| it.splits.end);
+        let mut dead: Vec<_> = rows.into_iter().filter(|row| end(row).is_some()).collect();
+        dead.sort_by_key(end);
+        let places = rows.iter_mut().filter(|row| end(row).is_some());
+        for (place, row) in places.zip(dead) {
+            *place = row;
+        }
+        rows
     }
 
-    /// Paliers affichés de la run. `None` avec plusieurs monstres : leurs temps ne se suivent pas.
+    /// Paliers affichés de la run, sur le chrono de la quête. `None` avec plusieurs monstres :
+    /// chacun garde les siens, sauf si leurs morts sont les paliers.
     pub fn times(&self) -> Option<Vec<Option<u32>>> {
         if self.is_by_monster() {
-            return None;
+            let end = |(_, monster): (i32, Option<&MonsterRecord>)| monster?.splits.end;
+            return Some(self.hero_monsters().map(end).to_vec());
         }
         match self.monsters.as_slice() {
             [monster] => Some(monster.times()),
@@ -234,6 +228,22 @@ impl RunRecord {
 
     /// Dégâts par seconde de chaque segment d'un monstre de la run. Le premier part du premier coup.
     pub fn segment_dps(&self, monster: &MonsterRecord) -> Vec<Option<u32>> {
+        self.dps_between(monster.times().into_iter().zip(monster.damages()))
+    }
+
+    /// Dégâts par seconde d'une mort à la suivante, dans l'ordre de `hero_monsters`.
+    pub fn hero_dps(&self) -> Vec<Option<u32>> {
+        self.dps_between(self.hero_monsters().into_iter().map(|(_, monster)| {
+            let damage = monster.and_then(|it| it.damage_at_splits?[3]);
+            (monster.and_then(|it| it.splits.end), damage)
+        }))
+    }
+
+    /// `splits` : temps et dégâts du joueur local à chaque palier.
+    fn dps_between(
+        &self,
+        splits: impl Iterator<Item = (Option<u32>, Option<u32>)>,
+    ) -> Vec<Option<u32>> {
         let mut start = self.first_hit_ms.map(|time| (time, 0));
         let mut segment = |(time, damage): (Option<u32>, Option<u32>)| {
             let end = time.zip(damage);
@@ -243,18 +253,7 @@ impl RunRecord {
                 .filter(|time| *time >= SHORTEST_SEGMENT_MS)?;
             Some(per_second(after.checked_sub(before)?, time))
         };
-        let splits = monster.times().into_iter().zip(monster.damages());
         splits.map(&mut segment).collect()
-    }
-
-    /// Dégâts par seconde du joueur local pendant le combat contre ce monstre. Ceux faits à un
-    /// autre monstre au même moment comptent aussi : le jeu ne donne que le total.
-    pub fn fight_dps(&self, monster: &MonsterRecord) -> Option<u32> {
-        let time = monster
-            .fight_ms()
-            .filter(|time| *time >= SHORTEST_SEGMENT_MS)?;
-        let damage = monster.damage_at_splits?[3]?.checked_sub(monster.first_hit?.damage?)?;
-        Some(per_second(damage, time))
     }
 
     pub fn is_investigation(&self) -> bool {
@@ -677,14 +676,6 @@ impl ActiveRun {
 
     fn to_record(&self, result: RunResult, official_ms: Option<u32>) -> RunRecord {
         let mut monsters: Vec<_> = self.targets.iter().map(Target::to_record).collect();
-        if self.record.is_by_monster() {
-            for (monster, target) in monsters.iter_mut().zip(&self.targets) {
-                monster.first_hit = Some(FirstHit {
-                    time: target.tracker.first_hit(),
-                    damage: None,
-                });
-            }
-        }
         let cleared = result == RunResult::Cleared;
         // Entre deux monstres, tous ceux déjà vus sont morts mais la chasse continue.
         let more_to_come =
@@ -712,9 +703,6 @@ impl ActiveRun {
                 monster.damage_at_splits = Some(monster.splits.all().map(at));
                 if let Some(phases) = &mut monster.phases {
                     phases.damage = Some(phases.times.map(at));
-                }
-                if let Some(first_hit) = &mut monster.first_hit {
-                    first_hit.damage = at(first_hit.time);
                 }
             }
         }
@@ -746,7 +734,6 @@ impl Target {
                 splits: SplitTimes::default(),
                 damage_at_splits: None,
                 phases: None,
-                first_hit: None,
             },
             tracker: TargetTracker::default(),
             last_health: None,
@@ -1266,43 +1253,48 @@ mod tests {
     }
 
     #[test]
-    fn each_hero_monster_has_its_own_time_even_two_at_once() {
+    fn each_hero_death_is_a_split_on_the_quest_timer() {
         const IN: QuestState = QuestState::InQuest;
         let mut tracker = tracker();
         let first = [
-            heroes(IN, 100, &[(23, 100.0), (24, 100.0)]),
-            heroes(IN, 1_000, &[(23, 90.0), (24, 100.0)]),
-            heroes(IN, 1_900, &[(23, 80.0), (24, 50.0)]),
-            heroes(IN, 2_800, &[(23, 70.0), (24, 0.0)]),
-            heroes(IN, 2_820, &[(23, 70.0), (24, 0.0)]),
-            heroes(IN, 3_700, &[(23, 0.0)]),
-            heroes(IN, 3_720, &[(23, 0.0)]),
+            heroes(IN, 100, &[(23, 100.0)]),
+            heroes(IN, 2_000, &[(23, 20.0), (24, 100.0)]),
+            // Uth Duna prend un coup perdu avant la mort de Rey Dau : sans effet sur les temps.
+            heroes(IN, 2_500, &[(23, 10.0), (24, 99.0)]),
+            heroes(IN, 3_000, &[(23, 0.0), (24, 98.0)]),
+            heroes(IN, 3_020, &[(23, 0.0), (24, 98.0)]),
+            heroes(IN, 5_000, &[(24, 0.0)]),
+            heroes(IN, 5_020, &[(24, 0.0)]),
         ];
         assert!(play(&mut tracker, &first).is_empty());
         let now = tracker.current().unwrap();
-        let fights = |run: &RunRecord| run.hero_monsters().map(|it| it?.fight_ms());
-        // Uth Duna meurt avant Rey Dau : chacun garde sa ligne et sa durée.
-        assert_eq!(fights(&now), [Some(2_700), Some(900), None, None]);
+        assert_eq!(
+            now.times(),
+            Some(vec![Some(3_000), Some(5_000), None, None])
+        );
         // Tous les monstres déjà vus sont morts, mais la chasse continue.
         assert_eq!(now.kill_ms, None);
-        assert_eq!(now.times(), None);
 
         let last = [
-            // Nu Udra est déjà blessé à la première lecture : durée inconnue.
-            heroes(IN, 5_000, &[(25, 60.0), (27, 100.0)]),
-            heroes(IN, 5_900, &[(25, 0.0), (27, 50.0)]),
-            heroes(IN, 5_920, &[(25, 0.0), (27, 50.0)]),
-            heroes(QuestState::Cleared, 6_800, &[(27, 0.0)]),
+            heroes(IN, 6_000, &[(25, 60.0), (27, 100.0)]),
+            // Arkveld meurt avant Nu Udra : les temps se suivent quand même.
+            heroes(IN, 8_000, &[(25, 10.0), (27, 0.0)]),
+            heroes(IN, 8_020, &[(25, 10.0), (27, 0.0)]),
+            heroes(QuestState::Cleared, 9_500, &[(25, 0.0)]),
         ];
         let run = play(&mut tracker, &last).remove(0);
-        assert_eq!(fights(&run), [Some(2_700), Some(900), None, Some(900)]);
-        assert_eq!((run.kill_ms, run.final_ms), (Some(6_800), Some(6_800)));
-        let arkveld = run.hero_monsters()[3].unwrap();
-        assert_eq!(run.fight_dps(arkveld), None, "moins d'une seconde");
-        assert_eq!(run.fight_dps(run.hero_monsters()[0].unwrap()), Some(1_000));
-        // Un seul monstre vu suffit pour comparer à cette run.
-        let mut start = run.clone();
-        start.monsters.truncate(1);
-        assert!(start.is_comparable_to(&run));
+        let ends = [3_000, 5_000, 8_000, 9_500].map(Some).to_vec();
+        assert_eq!(run.times(), Some(ends));
+        assert_eq!(run.hero_monsters().map(|(id, _)| id), [23, 24, 27, 25]);
+        assert_eq!((run.kill_ms, run.final_ms), (Some(9_500), Some(9_500)));
+        // Les dégâts du test valent le chrono : 1 000 par seconde partout.
+        assert_eq!(run.hero_dps(), [Some(1_000); 4]);
+
+        // Un seul monstre vu suffit pour comparer. Quête rejointe après la mort de Rey Dau : sa
+        // place reste vide.
+        let mut late = run.clone();
+        late.monsters.remove(0);
+        assert!(late.is_comparable_to(&run));
+        assert_eq!(late.times().unwrap()[..2], [None, Some(5_000)]);
     }
 }

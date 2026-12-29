@@ -20,6 +20,6 @@ Tous les temps viennent du chrono du jeu, en millisecondes. Le jeu est lu enviro
 - **Changement d'arme** : l'arme en main au départ compte pour le PB. Toutes les armes utilisées sont notées.
 - **Joueurs** : le plus grand nombre vu pendant la run.
 - **Plusieurs monstres** : chaque monstre garde ses paliers. Le temps final est celui du dernier.
-- **« Proof of a Hero »** (579) : en plus, `first_hit` garde l'instant du premier coup reçu par chaque monstre, et les dégâts du joueur à cet instant. Il reste vide si le monstre était déjà blessé quand il a été vu. Un journal sans `first_hit` est complété à la lecture avec ses lignes `health`.
+- **« Proof of a Hero »** (579) : les paliers de la quête sont les morts des quatre monstres (`splits.end`), sur le chrono de la quête. Les journaux de la 1.0.1 contiennent aussi un champ `first_hit`, ignoré depuis.
 - **Équipement** : celui du départ est enregistré avec les identifiants bruts du jeu (voir `equipement.md`). Un changement en cours de run est noté dans le journal.
 - **Enquêtes** : reconnues par leur origine (4). Le monstre, sa variante, les étoiles (`quest_level`) et l'agressivité (`quest_strength`, les losanges violets de la fiche) remplacent l'identifiant de quête. S'il manque les étoiles ou l'agressivité, l'enquête est enregistrée mais n'est comparée à aucun PB : c'est le cas de celles enregistrées avant cet ajout.

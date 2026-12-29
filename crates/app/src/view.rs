@@ -2,8 +2,7 @@
 
 use game_data::{Database, SkillGrant, SkillKind, weapon_kind};
 use game_reader::{
-    EquipSlot, EquippedItem, HERO_MONSTERS, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon,
-    best_run,
+    EquipSlot, EquippedItem, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon, best_run,
 };
 use serde::Serialize;
 
@@ -16,15 +15,14 @@ pub struct MonsterView {
     pub captured: bool,
 }
 
-/// Un tableau de paliers : un par monstre, ou un seul pour toute la quête si chaque monstre est
-/// un segment.
+/// Un tableau de paliers : un par monstre, ou un seul pour toute la quête si chaque mort est un
+/// palier.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SplitTable {
     /// Seulement s'il y a plusieurs tableaux.
     pub title: Option<String>,
     pub by_monster: bool,
-    /// Noms et temps des paliers. Leur nombre dépend du monstre. Avec `by_monster`, chaque temps
-    /// est une durée, indépendante des autres.
+    /// Noms et temps des paliers. Leur nombre dépend du monstre.
     pub names: Vec<String>,
     pub times: Vec<Option<u32>>,
     /// Dégâts par seconde de l'auteur de la run, pour chaque segment.
@@ -150,14 +148,9 @@ pub fn monster_name(database: &Database, monster: &MonsterRecord) -> String {
 }
 
 /// Un nom par monstre, sans « Arch-tempered » : la place manque dans l'overlay.
-pub fn hero_names(database: &Database) -> Vec<String> {
-    let name = |id| or_number(database.monster(id, 0, 0), id);
-    HERO_MONSTERS.map(name).to_vec()
-}
-
-/// Durée du combat contre chaque monstre, dans l'ordre de `hero_names`.
-pub fn fight_times(run: &RunRecord) -> Vec<Option<u32>> {
-    run.hero_monsters().map(|it| it?.fight_ms()).to_vec()
+pub fn hero_names(database: &Database, run: &RunRecord) -> Vec<String> {
+    let name = |(id, _)| or_number(database.monster(id, 0, 0), id);
+    run.hero_monsters().map(name).to_vec()
 }
 
 fn tables(database: &Database, run: &RunRecord) -> Vec<SplitTable> {
@@ -165,9 +158,9 @@ fn tables(database: &Database, run: &RunRecord) -> Vec<SplitTable> {
         return vec![SplitTable {
             title: None,
             by_monster: true,
-            names: hero_names(database),
-            times: fight_times(run),
-            dps: run.hero_monsters().map(|it| run.fight_dps(it?)).to_vec(),
+            names: hero_names(database, run),
+            times: run.times().unwrap_or_default(),
+            dps: run.hero_dps(),
         }];
     }
     let several = run.monsters.len() > 1;
@@ -275,10 +268,11 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
 }
 
 /// Les paliers de `other`, dans l'ordre des tableaux de `run`. Deux monstres identiques sont
-/// associés dans leur ordre d'apparition.
+/// associés dans leur ordre d'apparition. Si les morts sont les paliers, la deuxième se compare à
+/// la deuxième.
 pub fn aligned_splits(run: &RunRecord, other: &RunRecord) -> Vec<Option<Vec<Option<u32>>>> {
     if run.is_by_monster() {
-        return vec![Some(fight_times(other))];
+        return vec![other.times()];
     }
     let identity = |monster: &MonsterRecord| (monster.id, monster.role_id, monster.legendary_id);
     let mut left: Vec<_> = other.monsters.iter().collect();

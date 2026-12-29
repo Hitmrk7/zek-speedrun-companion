@@ -8,9 +8,6 @@ const SPLIT_PERCENTS: [f64; 3] = [75.0, 50.0, 25.0];
 /// Gogmazios (410 000 PV) change de phase à 356 700 puis 190 650 PV.
 const PHASE_PERCENTS: [f64; 2] = [87.0, 46.5];
 
-/// En dessous, le monstre a reçu son premier coup.
-const FULL_PERCENT: f64 = 99.9;
-
 /// Au-delà de ce trou sans lecture, l'instant exact d'un passage est inconnu.
 pub const MAX_GAP_MS: u32 = 1_000;
 
@@ -71,14 +68,6 @@ pub fn phases_from_log(readings: &[(u32, f32, f32)]) -> [Option<u32>; 2] {
     })
 }
 
-/// Premier coup reçu, retrouvé dans les PV d'un journal. `None` si le monstre était déjà blessé
-/// à la première lecture.
-pub fn first_hit_from_log(readings: &[(u32, f32, f32)]) -> Option<u32> {
-    let hurt = |(_, current, max): &&(u32, f32, f32)| is_below(*current, *max, FULL_PERCENT);
-    let first = readings.iter().find(hurt)?;
-    (!std::ptr::eq(first, readings.first()?)).then_some(first.0)
-}
-
 #[derive(Debug, Clone, Copy)]
 struct Ending {
     status: MonsterStatus,
@@ -92,7 +81,6 @@ pub struct TargetTracker {
     thresholds: [Threshold; 3],
     /// Suivis pour tous les monstres, utiles seulement à ceux qui ont des phases.
     phases: [Threshold; 2],
-    first_hit: Threshold,
     last_health_at: Option<u32>,
     last_health: Option<f32>,
     max_health: Option<f32>,
@@ -104,7 +92,6 @@ impl Default for TargetTracker {
         Self {
             thresholds: [Threshold::Waiting; 3],
             phases: [Threshold::Waiting; 2],
-            first_hit: Threshold::Waiting,
             last_health_at: None,
             last_health: None,
             max_health: None,
@@ -119,8 +106,7 @@ impl TargetTracker {
             let observed = self.observed_until(now);
             let thresholds = self.thresholds.iter_mut().zip(SPLIT_PERCENTS);
             let phases = self.phases.iter_mut().zip(PHASE_PERCENTS);
-            let first_hit = std::iter::once((&mut self.first_hit, FULL_PERCENT));
-            for (threshold, percent) in thresholds.chain(phases).chain(first_hit) {
+            for (threshold, percent) in thresholds.chain(phases) {
                 let below = is_below(health.current, health.max, percent);
                 *threshold = match *threshold {
                     Threshold::Waiting if below && !observed => Threshold::Missed,
@@ -209,11 +195,6 @@ impl TargetTracker {
     /// Début des phases 2 et 3.
     pub fn phases(&self) -> [Option<u32>; 2] {
         self.phases.map(Threshold::time)
-    }
-
-    /// Premier coup reçu. `None` si le monstre était déjà blessé quand il a été vu.
-    pub fn first_hit(&self) -> Option<u32> {
-        self.first_hit.time()
     }
 
     /// Mort ou capture confirmée.

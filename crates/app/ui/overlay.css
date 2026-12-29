@@ -8,6 +8,9 @@ body { padding: 16px; color: #f6f5f1; font-family: Barlow, 'Segoe UI', sans-seri
 .head span:last-child { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 500; color: #c3c9d1; }
 .rows { padding: 8px 0 5px; }
 .row { position: relative; height: 38px; padding: 0 18px; display: grid; grid-template-columns: 1fr 92px 86px 92px; align-items: center; font-size: 21px; font-weight: 600; text-align: right; }
+.row.with-dps { grid-template-columns: 1fr 72px 72px 76px 48px; font-size: 19px; }
+.row.labels.with-dps { font-size: 15px; }
+.dps { color: #c3c9d1; font-weight: 500; }
 .row > :first-child { text-align: left; }
 .row.labels { height: 24px; font-size: 16px; font-weight: 500; color: #c3c9d1; }
 .row.waiting > :first-child, .pb { color: #c3c9d1; }

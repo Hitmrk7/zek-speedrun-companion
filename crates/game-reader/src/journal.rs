@@ -8,8 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
-use crate::run::FirstHit;
-use crate::splits::{MAX_GAP_MS, first_hit_from_log, phases_from_log};
+use crate::splits::{MAX_GAP_MS, phases_from_log};
 use crate::{MonsterStatus, Phases, RunEvent, RunRecord, RunResult};
 
 /// Date et heure du PC.
@@ -93,16 +92,13 @@ struct HealthLine {
 }
 
 /// Retrouve dans les PV ce que les versions d'avant n'enregistraient pas : les phases de
-/// Gogmazios, le premier coup de chaque monstre de « Proof of a Hero », et la mort quand le jeu a fini la quête avant de la signaler.
+/// Gogmazios, et la mort quand le jeu a fini la quête avant de la signaler.
 fn complete(run: &mut RunRecord, text: &str) {
     let lost_end = run.result == RunResult::Cleared
         && matches!(run.monsters.as_slice(), [monster] if monster.splits.end.is_none());
     let lost_phases =
         |monster: &crate::MonsterRecord| monster.has_phases() && monster.phases.is_none();
-    let by_monster = run.is_by_monster();
-    let lost_hit = |monster: &crate::MonsterRecord| by_monster && monster.first_hit.is_none();
-    let lost = |monster: &crate::MonsterRecord| lost_phases(monster) || lost_hit(monster);
-    if !lost_end && !run.monsters.iter().any(lost) {
+    if !lost_end && !run.monsters.iter().any(lost_phases) {
         return;
     }
     let lines: Vec<HealthLine> = text
@@ -119,12 +115,6 @@ fn complete(run: &mut RunRecord, text: &str) {
         if lost_phases(monster) {
             monster.phases = Some(Phases {
                 times: phases_from_log(&readings),
-                damage: None,
-            });
-        }
-        if lost_hit(monster) {
-            monster.first_hit = Some(FirstHit {
-                time: first_hit_from_log(&readings),
                 damage: None,
             });
         }
@@ -267,7 +257,6 @@ mod tests {
                 },
                 damage_at_splits: None,
                 phases: None,
-                first_hit: None,
             }],
             rejected_health_readings: 2,
         }
@@ -336,17 +325,6 @@ mod tests {
         let found = read(&log(&[(1_000, 410_000.0), (60_000, 100.0), (75_900, 1.0)]));
         assert_eq!(found.times(), Some(vec![None; 3]));
         assert_eq!(found.kill_ms, None);
-
-        // « Proof of a Hero » : le premier coup, sauf si le monstre était déjà blessé.
-        let hero = |text: String| read(&text.replace(r#""quest_id":76"#, r#""quest_id":579"#));
-        let found = hero(log(&[
-            (1_000, 410_000.0),
-            (30_000, 409_000.0),
-            (75_900, 0.0),
-        ]));
-        assert_eq!(found.monsters[0].fight_ms(), Some(45_900));
-        let found = hero(log(&[(1_000, 400_000.0), (75_900, 0.0)]));
-        assert_eq!(found.monsters[0].fight_ms(), None);
     }
 
     #[test]

@@ -2,8 +2,8 @@
 
 use game_data::Database;
 use game_reader::{
-    EquipSlot, Equipment, EquippedItem, FirstHit, MonsterRecord, MonsterStatus, Phases, RunRecord,
-    RunResult, SavedRun, SplitTimes, Weapon,
+    EquipSlot, Equipment, EquippedItem, MonsterRecord, MonsterStatus, Phases, RunRecord, RunResult,
+    SavedRun, SplitTimes, Weapon,
 };
 
 use crate::overlay::{Color, overlay_view};
@@ -30,7 +30,6 @@ fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
         splits: splits(times),
         damage_at_splits: None,
         phases: None,
-        first_hit: None,
     }
 }
 
@@ -356,29 +355,27 @@ fn with_two_monsters_the_overlay_follows_the_one_still_alive() {
 }
 
 #[test]
-fn proof_of_a_hero_has_one_independent_time_per_monster() {
+fn proof_of_a_hero_shows_the_quest_timer_at_each_death() {
     let database = Database::load().unwrap();
-    // Début et mort de chaque monstre. Zéro : pas encore.
-    let hunt = |fights: &[(i32, u32, u32)]| RunRecord {
+    // Mort de chaque monstre et dégâts du joueur à cet instant. Zéro : encore en vie.
+    let hunt = |deaths: &[(i32, u32, u32)]| RunRecord {
         quest_id: 579,
         quest_level: Some(10),
-        monsters: fights
+        first_hit_ms: Some(0),
+        monsters: deaths
             .iter()
-            .map(|&(id, from, end)| MonsterRecord {
-                first_hit: Some(FirstHit {
-                    time: Some(from),
-                    damage: None,
-                }),
+            .map(|&(id, end, damage)| MonsterRecord {
+                damage_at_splits: (end > 0).then_some([None, None, None, Some(damage)]),
                 ..monster(id, [0, 0, 0, end])
             })
             .collect(),
         ..run([0, 0, 0, 900_000])
     };
     let runs = save([hunt(&[
-        (23, 10_000, 210_000),
-        (24, 50_000, 350_000),
-        (25, 400_000, 600_000),
-        (27, 500_000, 900_000),
+        (23, 200_000, 20_000),
+        (24, 400_000, 30_000),
+        (25, 600_000, 50_000),
+        (27, 900_000, 80_000),
     ])]);
     let page = details(&database, &runs, 0, String::new());
     assert_eq!(page.run.quest, "Proof of a Hero");
@@ -386,37 +383,38 @@ fn proof_of_a_hero_has_one_independent_time_per_monster() {
         panic!("un seul tableau attendu")
     };
     assert_eq!(table.names, ["Rey Dau", "Uth Duna", "Nu Udra", "Arkveld"]);
-    assert_eq!(
-        table.times,
-        [200_000, 300_000, 200_000, 400_000].map(Some).to_vec()
-    );
-    assert_eq!(page.best_possible_ms, None);
+    let ends = [200_000, 400_000, 600_000, 900_000].map(Some).to_vec();
+    assert_eq!(table.times, ends);
+    assert_eq!(table.dps, [100, 50, 100, 100].map(Some).to_vec());
+    assert_eq!(page.best_possible_ms, Some(900_000));
 
-    // Uth Duna tué en premier, Rey Dau encore là.
     let now = RunRecord {
         result: RunResult::Interrupted,
         final_ms: None,
         kill_ms: None,
         official_ms: None,
-        ..hunt(&[(23, 15_000, 0), (24, 20_000, 300_000)])
+        ..hunt(&[(23, 180_000, 9_000), (24, 0, 0)])
     };
     let view = overlay_view(&database, &runs, &now, 320_000, false);
     let rows: Vec<_> = view
         .rows
         .iter()
-        .map(|row| (row.time, row.pb, row.diff, row.current))
+        .map(|row| (row.time, row.pb, row.diff, row.dps, row.current))
         .collect();
     assert_eq!(
         rows,
         [
-            (None, Some(200_000), None, true),
-            (Some(280_000), Some(300_000), Some(-20_000), false),
-            (None, Some(200_000), None, false),
-            (None, Some(400_000), None, false),
+            (Some(180_000), ends[0], Some(-20_000), Some(50), false),
+            (None, ends[1], None, None, true),
+            (None, ends[2], None, None, false),
+            (None, ends[3], None, None, false),
         ]
     );
     assert_eq!(
         (view.timer_ms, view.diff, view.color),
-        (320_000, None, Color::White)
+        (320_000, Some(-20_000), Color::Ahead)
     );
+    // Uth Duna était déjà mort à ce moment dans le PB.
+    let late = overlay_view(&database, &runs, &now, 410_000, false);
+    assert_eq!((late.diff, late.color), (Some(10_000), Color::Behind));
 }

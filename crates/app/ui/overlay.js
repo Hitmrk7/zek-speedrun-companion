@@ -29,11 +29,12 @@ function draw() {
   const [whole, tenth] = time(shown.timer_ms).split('.');
   const color = COLORS[shown.color];
   const row = (entry, index) => h('div', {
-    class: ['row', entry.current && 'current', entry.time == null && !entry.current && 'waiting',
+    class: ['row', shown.by_monster && 'with-dps', entry.current && 'current', entry.time == null && !entry.current && 'waiting',
       !moving && entry.time != null && previous[index] === null && 'flash'].filter(Boolean).join(' '),
   }, h('span', {}, entry.name), h('span', { class: 'pb' }, time(entry.pb)),
   h('span', { class: COLORS[entry.color] }, diff(entry.diff)),
-  h('span', {}, entry.time == null ? (entry.current || shown.color !== 'white' ? '' : DASH) : time(entry.time)));
+  h('span', {}, entry.time == null ? (entry.current || shown.color !== 'white' ? '' : DASH) : time(entry.time)),
+  shown.by_monster && h('span', { class: 'dps' }, entry.dps?.toLocaleString('en-US') ?? ''));
 
   const timer = h('div', { class: 'timer' },
     compact && shown.diff != null && h('span', { class: `gap ${color}` }, diff(shown.diff)),
@@ -46,7 +47,7 @@ function draw() {
     !compact && h('div', { class: 'head' }, h('img', { src: 'logo.svg', alt: '' }),
       h('span', {}, shown.title), h('span', {}, shown.status)),
     !compact && h('div', { class: 'rows' },
-      h('div', { class: 'row labels' }, [shown.by_monster ? 'Monster' : 'HP', 'PB', 'Diff', 'Time'].map((label) => h('span', {}, label))),
+      h('div', { class: shown.by_monster ? 'row labels with-dps' : 'row labels' }, [shown.by_monster ? 'Monster' : 'HP', 'PB', 'Diff', 'Time', shown.by_monster && 'DPS'].filter(Boolean).map((label) => h('span', {}, label))),
       shown.rows.map(row)),
     timer);
   next.dataset.key = key;
