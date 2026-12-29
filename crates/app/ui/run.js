@@ -1,7 +1,7 @@
 import { DASH, SPLITS, diff, h, icon, time } from './format.js';
 import { playersText } from './list.js';
 
-const SEGMENTS = ['100 to 75%', '75 to 50%', '50 to 25%', '25 to 0%'];
+export const SEGMENTS = ['100 to 75%', '75 to 50%', '50 to 25%', '25 to 0%'];
 const tone = (ms) => (ms == null ? '' : ms <= 0 ? 'ahead' : 'behind');
 const subtract = (a, b) => (a == null || b == null ? null : a - b);
 
@@ -10,7 +10,8 @@ function runLabel(other) {
   return `Run ${other.number}${kind ? ` (${kind})` : ''}`;
 }
 
-function result(run, other) {
+/** Title, color and gap of a run compared with another one. */
+export function result(run, other) {
   const gap = subtract(run.final_ms, other?.final_ms);
   if (run.result !== 'Cleared') return [run.result, 'behind', 'Not counted for PBs', ''];
   if (run.pb === 'current') {

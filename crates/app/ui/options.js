@@ -6,7 +6,7 @@ const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
 // `shown` and `scale` are the names used in the settings file.
-const OVERLAYS = {
+export const OVERLAYS = {
   timer: { title: 'Speedrun timer', shown: 'overlay', scale: 'scale' },
   monsters: { title: 'Monster HP bar', shown: 'monsters', scale: 'monsters_scale' },
   meter: { title: 'DPS meter', shown: 'meter', scale: 'meter_scale' },
@@ -24,11 +24,17 @@ function save(change) {
   call('change_settings', { settings });
 }
 
-function build([name, { title, shown, scale }]) {
+/** The checkbox of an overlay. It can be in several places: all of them follow the settings. */
+export function overlaySwitch(name) {
+  const { title, shown } = OVERLAYS[name];
+  return h('label', { class: 'check' },
+    h('input', { type: 'checkbox', 'data-overlay': name, checked: Boolean(settings?.[shown]), onchange: ({ target }) => save({ [shown]: target.checked }) }), title);
+}
+
+function build([name, { scale }]) {
   return h('section', { class: 'overlay-options' },
     h('div', { class: 'overlay-head' },
-      h('label', { class: 'check' },
-        h('input', { id: `set-${name}`, type: 'checkbox', onchange: ({ target }) => save({ [shown]: target.checked }) }), title),
+      overlaySwitch(name),
       h('div', { id: `place-${name}`, class: 'place-buttons' },
         h('button', { id: `move-${name}`, type: 'button', class: 'button', onclick: () => call('move_overlay', { moving: moving === name ? null : name }) }, 'Move'),
         h('button', { type: 'button', class: 'button', title: 'Back to its first place', onclick: () => call('reset_overlay_position', { overlay: name }) }, 'Reset'))),
@@ -43,7 +49,7 @@ function build([name, { title, shown, scale }]) {
 function showSettings(next) {
   settings = next;
   for (const [name, { shown, scale }] of Object.entries(OVERLAYS)) {
-    $(`set-${name}`).checked = settings[shown];
+    for (const box of document.querySelectorAll(`[data-overlay=${name}]`)) box.checked = settings[shown];
     for (const part of ['more', 'place']) $(`${part}-${name}`).hidden = !settings[shown];
     $(`scale-${name}`).value = settings[scale];
     $(`scale-value-${name}`).textContent = `${Math.round(settings[scale] * 100)}%`;

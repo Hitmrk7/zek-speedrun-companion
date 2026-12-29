@@ -15,6 +15,12 @@ Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre de
 
 ## Fenêtre principale
 
+- **Accueil** : la page d'ouverture, et le bouton « Home » en haut à gauche. Côté logiciel : `home.rs` et `ui/home.js`.
+  - *Last run* : la dernière run, comparée au PB.
+  - *PBs to beat* : jusqu'à trois PB, ceux où refaire ses meilleurs segments ferait gagner le plus, avec le segment à travailler. Un gain de moins d'une seconde n'est pas proposé.
+  - *Progress* : les 40 dernières runs réussies de la catégorie la plus jouée. En or, celles qui étaient un nouveau PB.
+  - *Last 7 days* : runs, nouveaux PB et temps en quête, aujourd'hui compris. Une première run réussie compte comme un nouveau PB.
+  - *Shown on the game* : les mêmes cases que dans « Options ».
 - **Liste** : à gauche, les monstres ou les quêtes déjà joués. En haut, les filtres par arme, nombre de joueurs et résultat. Un clic sur un titre de colonne trie, un second clic inverse.
 - **Fiche** : un clic sur une run montre le temps et les paliers au milieu, puis la liste de l'équipement avec les jewels, et une note enregistrée automatiquement. L'effet d'un jewel ou les skills d'une pièce s'affichent au passage de la souris. L'écart par segment et les skills actifs sont dans deux parties à déplier.
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
@@ -93,7 +99,7 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 **Clé de signature :** `zek-speedrun-companion.key`, dans le dossier `.tauri` de l'utilisateur Windows. Elle ne doit jamais être publiée. Si elle est perdue, les logiciels déjà installés ne pourront plus se mettre à jour : il faut en garder une copie.
 
-La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies.
+La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
 ## État au 28 décembre 2026
 

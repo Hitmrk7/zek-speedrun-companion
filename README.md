@@ -6,6 +6,7 @@ Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'in
 - **Barre de vie des monstres** : PV, seuil de capture, endurance, rage, faiblesses, altérations et parties.
 - **DPS meter** : dégâts, dégâts par seconde, pourcentage et statistiques de chaque chasseur du groupe.
 - Chaque élément se coche, se décoche, se déplace et se redimensionne dans « Options ».
+- **Accueil** : dernière run, PB à battre, progression et semaine en un coup d'œil.
 - **Journal** : toutes les runs, filtrées par monstre, quête, arme, nombre de joueurs et résultat.
 - **Fiche de run** : temps, équipement, jewels et skills, comparés à une autre run.
 - **Compte facultatif** : on se connecte avec Discord et on retrouve ses runs, ses PB et ses notes sur tous ses appareils, avec une page de profil.

@@ -32,7 +32,7 @@ fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
 }
 
 /// Une run de la quête 93 (Ajarakan). Un temps nul veut dire « pas atteint ».
-fn run(times: [u32; 4]) -> RunRecord {
+pub fn run(times: [u32; 4]) -> RunRecord {
     let end = (times[3] > 0).then_some(times[3]);
     RunRecord {
         format: 1,
@@ -60,7 +60,7 @@ fn run(times: [u32; 4]) -> RunRecord {
     }
 }
 
-fn save(runs: impl IntoIterator<Item = RunRecord>) -> Vec<SavedRun> {
+pub fn save(runs: impl IntoIterator<Item = RunRecord>) -> Vec<SavedRun> {
     let name = |(index, run)| SavedRun {
         id: format!("run-{index}"),
         run,
@@ -68,7 +68,7 @@ fn save(runs: impl IntoIterator<Item = RunRecord>) -> Vec<SavedRun> {
     runs.into_iter().enumerate().map(name).collect()
 }
 
-const PB: [u32; 4] = [40_000, 80_000, 120_000, 180_000];
+pub const PB: [u32; 4] = [40_000, 80_000, 120_000, 180_000];
 
 #[test]
 fn the_list_shows_the_current_pb_and_the_beaten_one() {

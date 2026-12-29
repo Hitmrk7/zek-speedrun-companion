@@ -131,7 +131,7 @@ pub fn monster_name(database: &Database, monster: &MonsterRecord) -> String {
     or_number(name, monster.id)
 }
 
-fn pb_status(runs: &[SavedRun], index: usize) -> PbStatus {
+pub fn pb_status(runs: &[SavedRun], index: usize) -> PbStatus {
     let run = &runs[index].run;
     if run.result != RunResult::Cleared || run.final_ms.is_none() {
         return PbStatus::No;
@@ -239,12 +239,12 @@ pub fn aligned_splits(run: &RunRecord, other: &RunRecord) -> Vec<Option<SplitTim
 }
 
 /// Durée des quatre segments. `None` pour un segment dont une borne manque.
-fn segments(splits: &SplitTimes) -> [Option<u32>; 4] {
+pub fn segments(splits: &SplitTimes) -> [Option<u32>; 4] {
     let times = [Some(0), splits.hp75, splits.hp50, splits.hp25, splits.end];
     std::array::from_fn(|index| times[index + 1]?.checked_sub(times[index]?))
 }
 
-fn best_possible(runs: &[&RunRecord]) -> Option<u32> {
+pub fn best_possible(runs: &[&RunRecord]) -> Option<u32> {
     let all: Vec<_> = runs
         .iter()
         .filter_map(|run| run.splits())

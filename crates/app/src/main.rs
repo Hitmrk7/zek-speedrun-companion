@@ -4,6 +4,7 @@
 
 mod account;
 mod bar;
+mod home;
 mod meter;
 mod overlay;
 mod recorder;
@@ -73,6 +74,11 @@ fn list_runs(app: State<App>) -> Vec<RunRow> {
             }
         })
         .collect()
+}
+
+#[tauri::command]
+fn home_page(app: State<App>) -> home::Home {
+    home::home(&lock(&app.runs))
 }
 
 #[tauri::command]
@@ -239,10 +245,13 @@ fn show_existing_window() {
 }
 
 fn main() {
-    let Some(_lock) = RecorderLock::acquire() else {
+    let lock = RecorderLock::acquire();
+    // Une version d'essai avec son propre dossier peut tourner à côté du logiciel installé.
+    let separate = cfg!(debug_assertions) && std::env::var_os("ZEK_LOGS").is_some();
+    if lock.is_none() && !separate {
         show_existing_window();
         return;
-    };
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("icon", |context, request| {
@@ -251,6 +260,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_runs,
+            home_page,
             run_details,
             save_note,
             current_status,

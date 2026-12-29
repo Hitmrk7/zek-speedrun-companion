@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "build-database"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
 ]
@@ -942,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "game-data"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "game-reader",
  "serde",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "game-reader"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2555,7 +2555,7 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "read-test"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "game-data",
  "game-reader",
@@ -4772,7 +4772,7 @@ dependencies = [
 
 [[package]]
 name = "zek-speedrun-companion"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",

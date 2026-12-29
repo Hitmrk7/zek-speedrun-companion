@@ -1,5 +1,6 @@
 import { accountButton, accountPage } from './account.js';
 import { h } from './format.js';
+import { homePage } from './home.js';
 import { library, listPage } from './list.js';
 import { opening } from './opening.js';
 import { runPage } from './run.js';
@@ -12,72 +13,82 @@ const $ = (id) => document.getElementById(id);
 const page = $('page');
 
 let runs = [];
-let openRun = null;
 let account = null;
-let accountOpen = false;
-let listScroll = 0;
+let status = { text: '', recording: false };
+/** The page behind an open run: home, list or account. */
+let place = 'home';
+/** Where the account page goes back to. */
+let before = 'home';
+let openRun = null;
+const scroll = { home: 0, list: 0, account: 0 };
 
 export function showError(error) {
   $('error').textContent = String(error);
   $('error').hidden = false;
 }
 
-function show(content, scroll) {
-  $('back').hidden = !openRun && !accountOpen;
-  document.body.classList.toggle('on-account', accountOpen);
+function show(content, position) {
+  $('back').hidden = !openRun && place !== 'account';
+  $('home').setAttribute('aria-pressed', String(place === 'home'));
+  document.body.dataset.place = place;
   page.replaceChildren(content);
-  page.scrollTop = scroll;
+  page.scrollTop = position;
 }
 
 function drawLibrary() {
-  $('library').replaceChildren(...library(runs, () => { listScroll = 0; accountOpen = false; leave(); }));
+  $('library').replaceChildren(...library(runs, () => go('list')));
 }
 
-async function showList() {
-  openRun = null;
+async function pageContent() {
+  if (place === 'account') return accountPage(account = await invoke('account'), runs, showRun, showError);
+  if (place === 'list') return listPage(runs, showRun, () => go('list'));
+  const newest = runs.reduce((last, run) => (last && last.started_at_ms > run.started_at_ms ? last : run), null);
+  const [home, latest] = await Promise.all([invoke('home_page'), newest && invoke('run_details', { id: newest.id })]);
+  return homePage({ home, latest, runs, status, open: showRun });
+}
+
+/** Shows the current page again, with fresh runs. */
+async function draw() {
+  const wanted = place;
   try {
     runs = await invoke('list_runs');
     drawLibrary();
-    if (!openRun && !accountOpen) show(listPage(runs, showRun, () => { listScroll = 0; showList(); }), listScroll);
+    const content = await pageContent();
+    if (!openRun && place === wanted) show(content, scroll[place]);
   } catch (error) {
     showError(error);
   }
 }
 
-/** Back to the list, after saving a note being written. */
-async function leave() {
-  await page.firstElementChild?.leave?.();
-  // A run opened from the profile goes back to it.
-  if (openRun && accountOpen) return showAccount();
-  accountOpen = false;
-  await showList();
-}
+const keepScroll = () => { if (!openRun) scroll[place] = page.scrollTop; };
 
-async function showAccount() {
-  if (!openRun && !accountOpen) listScroll = page.scrollTop;
+/** Opens a page from its top, after saving a note being written. */
+async function go(next) {
   await page.firstElementChild?.leave?.();
+  keepScroll();
+  if (next === 'account' && place !== 'account') before = place;
   openRun = null;
-  accountOpen = true;
-  try {
-    [account, runs] = await Promise.all([invoke('account'), invoke('list_runs')]);
-    if (openRun || !accountOpen) return;
-    drawLibrary();
-    show(accountPage(account, runs, showRun, showError), 0);
-    page.focus();
-  } catch (error) {
-    accountOpen = false;
-    showError(error);
-  }
+  place = next;
+  scroll[next] = 0;
+  await draw();
+}
+
+/** From a run to the page behind it, or from the account to the page before. */
+async function back() {
+  await page.firstElementChild?.leave?.();
+  if (openRun) openRun = null;
+  else place = before;
+  await draw();
 }
 
 function followAccount(next) {
   account = next;
-  $('account').replaceChildren(accountButton(account, showAccount));
-  if (accountOpen && !openRun) page.firstElementChild?.update?.(account, runs);
+  $('account').replaceChildren(accountButton(account, () => go('account')));
+  if (place === 'account' && !openRun) page.firstElementChild?.update?.(account, runs);
 }
 
 async function showRun(id) {
-  if (!openRun && !accountOpen) listScroll = page.scrollTop;
+  keepScroll();
   openRun = id;
   try {
     const details = await invoke('run_details', { id });
@@ -94,25 +105,30 @@ async function showRun(id) {
 }
 
 page.addEventListener('scroll', () => document.body.classList.toggle('scrolled', page.scrollTop > 8));
-$('back').addEventListener('click', leave);
+$('back').addEventListener('click', back);
+$('home').addEventListener('click', () => go('home'));
+const canGoBack = () => openRun || place === 'account';
 // Escape, Alt+Left and the back button of the mouse also go back.
 addEventListener('keydown', (event) => {
-  if ((!openRun && !accountOpen) || document.querySelector('dialog[open]') || document.querySelector('.panel:not([hidden])')) return;
+  if (!canGoBack() || document.querySelector('dialog[open]') || document.querySelector('.panel:not([hidden])')) return;
   // Escape first closes an open menu.
   if (CSS.supports('selector(:open)') && document.querySelector('select:open')) return;
   if (event.key === 'Escape' || (event.altKey && event.key === 'ArrowLeft')) {
     event.preventDefault();
-    leave();
+    back();
   }
 });
-addEventListener('mouseup', (event) => { if ((openRun || accountOpen) && event.button === 3) leave(); });
+addEventListener('mouseup', (event) => { if (canGoBack() && event.button === 3) back(); });
 
 const appWindow = window.__TAURI__.window.getCurrentWindow();
 $('minimize').addEventListener('click', () => appWindow.minimize());
 $('maximize').addEventListener('click', () => appWindow.toggleMaximize());
 $('close').addEventListener('click', () => appWindow.close());
 
-function showStatus({ text, recording, error }) {
+function showStatus(next) {
+  status = next;
+  const { text, recording, error } = next;
+  if (place === 'home' && !openRun) page.firstElementChild?.setStatus?.(next);
   $('status').replaceChildren(h('span', { class: recording ? 'dot on' : 'dot' }), text);
   if (error) showError(error);
 }
@@ -120,17 +136,14 @@ function showStatus({ text, recording, error }) {
 listen('status', ({ payload }) => showStatus(payload));
 // An open run is left as it is, so a note being written is never lost.
 listen('runs-changed', async () => {
-  if (!openRun && !accountOpen) {
-    listScroll = page.scrollTop;
-    return showList();
-  }
+  keepScroll();
+  if (!openRun) return draw();
   runs = await invoke('list_runs');
   drawLibrary();
-  if (!openRun && account) page.firstElementChild?.update?.(account, runs, true);
 });
 listen('account', ({ payload }) => followAccount(payload));
 invoke('account').then(followAccount, showError);
 invoke('current_status').then(showStatus, showError);
 setupOverlays(showError);
 setupUpdates(opening());
-showList();
+draw();

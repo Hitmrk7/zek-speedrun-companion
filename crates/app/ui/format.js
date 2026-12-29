@@ -38,3 +38,14 @@ export function icon(name, className) {
   image.addEventListener('error', () => image.replaceWith(h('span', { class: className })));
   return image;
 }
+
+export const count = (number, one, many = `${one}s`) => `${number.toLocaleString('en-US')} ${number === 1 ? one : many}`;
+
+export function ago(ms) {
+  const minutes = Math.floor((Date.now() - ms) / 60000);
+  if (minutes < 2) return 'just now';
+  if (minutes < 60) return `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${count(hours, 'hour')} ago`;
+  return `on ${new Date(ms).toLocaleDateString('en-US', { dateStyle: 'medium' })}`;
+}
