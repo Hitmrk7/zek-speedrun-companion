@@ -314,7 +314,7 @@ async function route(request, env) {
   const [first = '', second] = url.pathname.split('/').slice(1).map(decodeURIComponent);
   const action = `${request.method} /${first}${second == null ? '' : '/:id'}`;
   switch (action) {
-    case 'GET /': return page('Zek Speedrun Companion', '<p>This server keeps the accounts of the app. Sign in from the app itself.</p><p><a href="/privacy" style="color:inherit">What is kept</a></p>');
+    case 'GET /': return page('Hunting Companion', '<p>This server keeps the accounts of the app. Sign in from the app itself.</p><p><a href="/privacy" style="color:inherit">What is kept</a></p>');
     case 'GET /privacy': return page('What your account keeps', PRIVACY);
     case 'GET /login': return login(url, env);
     case 'GET /callback': return callback(url, env);

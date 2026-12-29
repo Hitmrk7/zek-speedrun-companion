@@ -51,18 +51,21 @@ function header(run, best, details, owner) {
     h('dl', { class: 'facts' },
       h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
       h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms))),
-      run.dps != null && run.damage != null && h('div', {}, h('dt', {}, owner ? 'DPS' : 'Your DPS'), h('dd', {}, run.dps.toLocaleString('en-US')),
+      run.dps != null && run.damage != null && h('div', {}, h('dt', {}, owner ? 'Average DPS' : 'Your average DPS'), h('dd', {}, run.dps.toLocaleString('en-US')),
         h('dd', { class: 'total' }, `${run.damage.toLocaleString('en-US')} damage`))),
     h('p', { class: 'run-meta' }, [owner && `Run by ${owner}`, order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
-function splitsTable(mine, theirs) {
-  return h('table', { class: 'splits' },
-    h('thead', {}, h('tr', {}, ['HP', 'Compared', 'Diff', 'This run'].map((label) => h('th', { scope: 'col' }, label)))),
-    h('tbody', {}, SPLITS.map(([label, key]) => {
+/** `dps`: damage per second from the previous split to this one. Missing from older runs. */
+function splitsTable(mine, theirs, dps) {
+  const known = dps.some((value) => value != null);
+  return h('table', { class: known ? 'splits with-dps' : 'splits' },
+    h('thead', {}, h('tr', {}, ['HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS'].filter(Boolean).map((label) => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, SPLITS.map(([label, key], index) => {
       const gap = subtract(mine[key], theirs?.[key]);
       return h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'muted' }, time(theirs?.[key])),
-        h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[key])));
+        h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[key])),
+        known && h('td', { title: SEGMENTS[index] }, dps[index]?.toLocaleString('en-US') ?? DASH));
     })));
 }
 
@@ -188,7 +191,7 @@ export function runPage(details, { load, saveNote, owner }) {
       const theirs = compared?.splits[index];
       return [
         run.monsters.length > 1 && h('h3', {}, monster.name),
-        splitsTable(monster.splits, theirs),
+        splitsTable(monster.splits, theirs, monster.segment_dps),
       ].filter(Boolean);
     }));
     segmentsBlock.hidden = !compared;

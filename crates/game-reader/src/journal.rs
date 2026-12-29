@@ -184,6 +184,7 @@ mod tests {
             equipment: None,
             damage: None,
             dps: None,
+            first_hit_ms: None,
             monsters: vec![MonsterRecord {
                 target_key: 7,
                 id: 19,
@@ -197,6 +198,7 @@ mod tests {
                     hp25: Some(60_000),
                     end: Some(75_929),
                 },
+                damage_at_splits: None,
             }],
             rejected_health_readings: 2,
         }
@@ -206,9 +208,11 @@ mod tests {
     #[test]
     fn a_log_without_equipment_is_still_readable() {
         let mut old = serde_json::to_value(run()).unwrap();
-        for name in ["equipment", "damage", "dps"] {
+        for name in ["equipment", "damage", "dps", "first_hit_ms"] {
             old.as_object_mut().unwrap().remove(name).unwrap();
         }
+        let monster = old["monsters"][0].as_object_mut().unwrap();
+        monster.remove("damage_at_splits").unwrap();
         assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), run());
     }
 

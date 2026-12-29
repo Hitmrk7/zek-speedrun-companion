@@ -2,14 +2,14 @@
 
 ## Ouvrir
 
-Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre depuis le bureau ou le menu Démarrer. Laisse-le ouvert pendant que tu joues : il enregistre les runs tout seul. Fermer sa fenêtre ferme aussi l'overlay et arrête l'enregistrement.
+Le logiciel s'installe avec `Hunting-Companion-…-setup.exe` et s'ouvre depuis le bureau ou le menu Démarrer. Laisse-le ouvert pendant que tu joues : il enregistre les runs tout seul. Fermer sa fenêtre ferme aussi l'overlay et arrête l'enregistrement.
 
 - Un seul programme enregistre à la fois : ferme `read-test` avant.
 - L'animation d'ouverture se passe avec un clic, Échap ou Espace.
 
 ## Mises à jour
 
-- Une recherche à chaque ouverture. S'il y a une nouvelle version, le logiciel demande avant de l'installer.
+- Une recherche à chaque ouverture. S'il y a une nouvelle version, une fenêtre le dit : « Update now » télécharge, installe et rouvre le logiciel, « Not now » laisse pour plus tard. Sans Internet, le logiciel s'ouvre normalement.
 - « Options » permet de vérifier et d'installer plus tard. Pendant une quête, l'installation est refusée pour ne pas perdre la run.
 - Chaque installateur est signé, numéro de version compris. Le logiciel refuse un fichier dont la signature est fausse.
 
@@ -22,10 +22,19 @@ Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre de
   - *Last 7 days* : runs, nouveaux PB et temps en quête, aujourd'hui compris. Une première run réussie compte comme un nouveau PB.
   - *Shown on the game* : les mêmes cases que dans « Options ».
 - **Liste** : à gauche, les monstres ou les quêtes déjà joués. En haut, les filtres par arme, nombre de joueurs et résultat. Un clic sur un titre de colonne trie, un second clic inverse.
-- **Fiche** : un clic sur une run montre le temps et les paliers au milieu, puis la liste de l'équipement avec les jewels, et une note enregistrée automatiquement. En haut à droite, « Your DPS » et les dégâts totaux. L'effet d'un jewel ou les skills d'une pièce s'affichent au passage de la souris. L'écart par segment et les skills actifs sont dans deux parties à déplier.
-- **Your DPS** : seulement le joueur local, du premier coup à la mort ou la capture du dernier monstre. Le DPS meter compte aussi l'écran de fin : son chiffre peut finir un peu plus bas. Lu même si le DPS meter est décoché. Les runs d'avant cet ajout n'en ont pas.
+- **Fiche** : un clic sur une run montre le temps et les paliers au milieu, puis la liste de l'équipement avec les jewels, et une note enregistrée automatiquement. En haut à droite, « Your average DPS » et les dégâts totaux ; dans le tableau des paliers, « Segment DPS ». L'effet d'un jewel ou les skills d'une pièce s'affichent au passage de la souris. L'écart par segment et les skills actifs sont dans deux parties à déplier.
+- **Your average DPS** : seulement le joueur local, du premier coup à la mort ou la capture du dernier monstre. Le DPS meter compte aussi l'écran de fin : son chiffre peut finir un peu plus bas. Lu même si le DPS meter est décoché. Les runs d'avant cet ajout n'en ont pas.
+- **Segment DPS** : dégâts par seconde depuis le palier d'avant, donc 100 à 75 % sur la première ligne, comptés depuis le premier coup. Un tiret si le segment dure moins d'une seconde ou si les dégâts n'ont pas pu être lus autour du palier. Avec plusieurs monstres, tous les dégâts du moment comptent, pas seulement ceux sur ce monstre.
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
 - **Best possible time** : somme du meilleur temps de chaque segment, toutes runs comparables confondues. Ce n'est pas la colonne PB, qui vient toujours d'une seule run.
+
+## Nom et logo
+
+Le logiciel s'appelle « Hunting Companion » depuis la version qui suit la 0.7.0 (avant : « Zek Speedrun Companion »).
+
+- **À côté du logo**, dans la fenêtre et dans l'animation d'ouverture : le pseudo du compte. Sans compte : « Hunting Companion ». Un pseudo long est écrit plus petit, puis coupé. Côté logiciel : `ui/brand.js` et `ui/intro.js`.
+- **Gardent l'ancien nom exprès** : l'identifiant `perso.zek-speedrun-companion` (il décide du dossier des runs), le dépôt GitHub (adresse des mises à jour), l'adresse du serveur, la clé de signature et le nom du programme. Les changer ferait perdre des données ou les mises à jour.
+- **Mise à jour depuis l'ancien nom** : `crates/app/installer.nsh` enlève l'ancienne installation et renomme ses raccourcis. Les runs restent. Testé le 29 décembre 2026 avec un installateur d'essai lancé comme une mise à jour, sur une 0.7.0 installée.
 
 ## Compte et profil
 

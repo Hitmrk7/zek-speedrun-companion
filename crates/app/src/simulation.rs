@@ -80,7 +80,7 @@ pub fn run(mut recorder: Recorder) {
             weapon: Some(Weapon::DualBlades),
             players: Some(1),
             equipment: None,
-            damage: in_quest.then_some(40_000.0 * progress.clamp(0.0, 1.0)),
+            damage: in_quest.then_some(own_damage(progress)),
         };
         recorder.tick(&mut tracker, &seen, Clock::now());
         recorder.draw_bar(&seen.monsters, |_| {
@@ -95,6 +95,11 @@ pub fn run(mut recorder: Recorder) {
         recorder.draw_meter(&seen, || Ok(party(progress)));
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Le joueur tape de plus en plus fort : chaque segment a un DPS différent.
+fn own_damage(progress: f32) -> f32 {
+    40_000.0 * progress.clamp(0.0, 1.0).powf(1.5)
 }
 
 /// Deux joueurs et un chasseur de soutien. Le premier change en cours de chasse.
@@ -120,7 +125,7 @@ fn party(progress: f32) -> Party {
                 player("Zek"),
                 Weapon::LongSword,
                 Some(95),
-                40_000.0 * done,
+                own_damage(progress),
             ),
             member(
                 2,

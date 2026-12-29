@@ -479,7 +479,7 @@ async fn respond(stream: &mut TcpStream, signed_in: bool) -> std::io::Result<()>
         )
     };
     let page = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Zek Speedrun Companion</title>\
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Hunting Companion</title>\
          <style>body{{margin:0;height:100vh;display:grid;place-content:center;text-align:center;\
          background:#0b0e12;color:#f6f5f1;font:20px/1.5 'Segoe UI',sans-serif}}h1{{margin:0;font-size:38px}}\
          p{{margin:8px 0;color:#9da6b0}}</style><h1>{title}</h1><p>{text}</p></html>"

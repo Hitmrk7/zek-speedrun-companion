@@ -15,6 +15,8 @@ pub struct MonsterView {
     pub max_health: Option<f32>,
     pub captured: bool,
     pub splits: SplitTimes,
+    /// Dégâts par seconde de l'auteur de la run, pour chaque segment.
+    pub segment_dps: [Option<u32>; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -209,6 +211,7 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
                 max_health: monster.max_health,
                 captured: monster.outcome == Some(game_reader::MonsterStatus::Captured),
                 splits: monster.splits,
+                segment_dps: run.segment_dps(monster),
             })
             .collect(),
         weapon: run.weapon.map(|weapon| weapon.name()),

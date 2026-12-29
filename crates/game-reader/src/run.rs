@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Equipment, Monster, MonsterStatus, QuestSnapshot, QuestState, SplitTimes, TargetTracker,
-    Weapon, quest::INVESTIGATION,
+    Weapon, quest::INVESTIGATION, splits::MAX_GAP_MS,
 };
 
 /// Version du format des journaux.
@@ -15,6 +15,8 @@ const LOST_AFTER_MS: u64 = 3_000;
 const TIMER_RESET_MS: u32 = 5_000;
 /// Le programme a vu le départ si le chrono était encore sous cette valeur.
 const START_WINDOW_MS: u32 = 2_000;
+/// Un segment plus court ne donne pas de dégâts par seconde : le chiffre n'aurait pas de sens.
+const SHORTEST_SEGMENT_MS: u32 = 1_000;
 
 /// Tout ce qui est lu dans le jeu à un instant donné.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,9 @@ pub struct MonsterRecord {
     pub max_health: Option<f32>,
     pub outcome: Option<MonsterStatus>,
     pub splits: SplitTimes,
+    /// Dégâts du joueur local depuis le début de la quête, à 75 %, 50 %, 25 % et à la fin.
+    /// Absents des journaux les plus anciens.
+    pub damage_at_splits: Option<[Option<u32>; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,6 +87,8 @@ pub struct RunRecord {
     pub damage: Option<u32>,
     /// Dégâts par seconde, du premier coup à la mort ou la capture du dernier monstre.
     pub dps: Option<u32>,
+    /// Chrono du premier coup du joueur local. Zéro s'il n'a pas été vu.
+    pub first_hit_ms: Option<u32>,
     pub monsters: Vec<MonsterRecord>,
     /// Lectures de PV refusées car illisibles ou absurdes.
     pub rejected_health_readings: u32,
@@ -126,6 +133,21 @@ impl RunRecord {
     /// Faux si une donnée manque.
     pub fn is_comparable_to(&self, other: &Self) -> bool {
         self.pb_key().is_some_and(|key| Some(key) == other.pb_key())
+    }
+
+    /// Dégâts par seconde de chaque segment d'un monstre de la run. Le premier part du premier coup.
+    pub fn segment_dps(&self, monster: &MonsterRecord) -> [Option<u32>; 4] {
+        let mut start = self.first_hit_ms.map(|time| (time, 0));
+        let damages = monster.damage_at_splits.unwrap_or_default();
+        let times = monster.splits.all();
+        std::array::from_fn(|index| {
+            let end = times[index].zip(damages[index]);
+            let ((from, before), (to, after)) = std::mem::replace(&mut start, end).zip(end)?;
+            let time = to
+                .checked_sub(from)
+                .filter(|time| *time >= SHORTEST_SEGMENT_MS)?;
+            Some(per_second(after.checked_sub(before)?, time))
+        })
     }
 
     pub fn is_investigation(&self) -> bool {
@@ -231,17 +253,37 @@ struct Damage {
     total: f32,
     first_hit: u32,
     last_read: u32,
+    /// Temps et total de chaque lecture réussie.
+    readings: Vec<(u32, u32)>,
 }
 
 impl Damage {
+    fn total(&self) -> u32 {
+        self.total.round() as u32
+    }
+
     /// Jusqu'à `end` s'il est connu, sinon jusqu'à la dernière lecture. Une seconde au moins.
-    fn per_second(&self, end: Option<u32>) -> u32 {
+    fn average(&self, end: Option<u32>) -> u32 {
         let time = end
             .unwrap_or(self.last_read)
             .saturating_sub(self.first_hit)
             .max(1_000);
-        (f64::from(self.total) * 1_000.0 / f64::from(time)).round() as u32
+        per_second(self.total(), time)
     }
+
+    /// Total à cet instant : la lecture qui suit, pour compter le coup qui franchit le palier.
+    /// `None` si rien n'a été lu autour.
+    fn at(&self, time: u32) -> Option<u32> {
+        let next = self.readings.partition_point(|(at, _)| *at < time);
+        let near = |(at, _): &&(u32, u32)| at.abs_diff(time) <= MAX_GAP_MS;
+        let after = self.readings.get(next).filter(near);
+        let before = || self.readings[..next].last().filter(near);
+        after.or_else(before).map(|(_, total)| *total)
+    }
+}
+
+fn per_second(damage: u32, time_ms: u32) -> u32 {
+    (f64::from(damage) * 1_000.0 / f64::from(time_ms)).round() as u32
 }
 
 struct ActiveRun {
@@ -378,6 +420,7 @@ impl RunTracker {
                 equipment: None,
                 damage: None,
                 dps: None,
+                first_hit_ms: None,
                 monsters: Vec::new(),
                 rejected_health_readings: 0,
             },
@@ -451,6 +494,7 @@ impl ActiveRun {
             // Déjà des dégâts : premier coup inconnu, on compte depuis le début.
             first_hit: if total > 0.0 { 0 } else { elapsed },
             last_read: elapsed,
+            readings: Vec::new(),
         });
         damage.last_read = elapsed;
         // Une lecture ratée ne doit pas faire retomber les dégâts à zéro.
@@ -459,6 +503,9 @@ impl ActiveRun {
                 damage.first_hit = elapsed;
             }
             damage.total = total;
+        }
+        if total > 0.0 || damage.total <= 0.0 {
+            damage.readings.push((elapsed, damage.total()));
         }
     }
 
@@ -518,7 +565,7 @@ impl ActiveRun {
     }
 
     fn to_record(&self, result: RunResult, official_ms: Option<u32>) -> RunRecord {
-        let monsters: Vec<_> = self.targets.iter().map(Target::to_record).collect();
+        let mut monsters: Vec<_> = self.targets.iter().map(Target::to_record).collect();
         // Temps du dernier monstre, seulement si tous ont une fin confirmée.
         let kill_ms = monsters
             .iter()
@@ -528,10 +575,24 @@ impl ActiveRun {
         let cleared = result == RunResult::Cleared;
         // Sans aucun dégât, on ne sait pas si la lecture a marché.
         let damage = self.damage.as_ref().filter(|damage| damage.total > 0.0);
+        let kill = kill_ms.filter(|_| cleared);
+        if let Some(damage) = damage {
+            for monster in &mut monsters {
+                monster.damage_at_splits = Some(monster.splits.all().map(|split| {
+                    // Le jeu peut compter le dernier coup un peu après la mort.
+                    if split.is_some() && split == kill {
+                        Some(damage.total())
+                    } else {
+                        damage.at(split?)
+                    }
+                }));
+            }
+        }
         RunRecord {
             result,
-            damage: damage.map(|damage| damage.total.round() as u32),
-            dps: damage.map(|damage| damage.per_second(kill_ms.filter(|_| cleared))),
+            damage: damage.map(Damage::total),
+            dps: damage.map(|damage| damage.average(kill)),
+            first_hit_ms: damage.map(|damage| damage.first_hit),
             final_ms: cleared.then_some(kill_ms.or(official_ms)).flatten(),
             kill_ms,
             official_ms,
@@ -553,6 +614,7 @@ impl Target {
                 max_health: None,
                 outcome: None,
                 splits: SplitTimes::default(),
+                damage_at_splits: None,
             },
             tracker: TargetTracker::default(),
             last_health: None,
@@ -759,6 +821,68 @@ mod tests {
         // Jamais lus : rien d'inventé.
         let run = play(&mut tracker(), &full_hunt()).remove(0);
         assert_eq!((run.damage, run.dps), (None, None));
+    }
+
+    #[test]
+    fn each_segment_has_its_own_dps() {
+        let hit = |elapsed, percent, damage| Observation {
+            damage,
+            ..hunting(elapsed, percent)
+        };
+        let mut steps = vec![
+            hit(100, 100.0, Some(0.0)),
+            hit(1_000, 95.0, Some(50.0)),
+            hit(4_980, 80.0, Some(1_900.0)),
+            // Le palier est vu avant la lecture des dégâts qui suit.
+            hit(5_000, 75.0, None),
+            hit(5_060, 75.0, Some(2_000.0)),
+            hit(5_500, 70.0, Some(2_100.0)),
+            hit(6_400, 60.0, None),
+        ];
+        // Deux paliers d'un coup : pas de chiffre pour un segment sans durée.
+        for elapsed in [7_000, 7_020] {
+            steps.push(hit(elapsed, 20.0, Some(6_000.0)));
+        }
+        steps.push(hit(8_900, 5.0, Some(9_000.0)));
+        let dead = |elapsed, damage| Observation {
+            damage,
+            ..seen(QuestState::InQuest, elapsed, vec![monster(0.0, DEAD)])
+        };
+        // Dernier coup compté par le jeu après la mort.
+        steps.push(dead(9_000, Some(9_000.0)));
+        steps.push(dead(9_100, Some(10_000.0)));
+        steps.push(seen(QuestState::Cleared, 9_200, vec![monster(0.0, DEAD)]));
+        let mut run = play(&mut tracker(), &steps).remove(0);
+        let monster = &run.monsters[0];
+        assert_eq!(
+            monster.damage_at_splits,
+            Some([2_000, 6_000, 6_000, 10_000].map(Some))
+        );
+        assert_eq!(
+            run.segment_dps(monster),
+            [Some(500), Some(2_000), None, Some(2_000)]
+        );
+        // La moyenne reste celle de toute la quête.
+        assert_eq!((run.first_hit_ms, run.dps), (Some(1_000), Some(1_250)));
+
+        // Rien de lu autour du palier : aucun chiffre inventé.
+        for step in &mut steps[5..9] {
+            step.damage = None;
+        }
+        for step in &mut steps[3..5] {
+            step.damage = None;
+        }
+        steps[2].damage = None;
+        let blind = play(&mut tracker(), &steps).remove(0);
+        assert_eq!(blind.segment_dps(&blind.monsters[0]), [None; 4]);
+        // Journal d'avant, ou données absurdes venues d'un ami.
+        run.monsters[0].damage_at_splits = Some([Some(9), Some(5), None, Some(u32::MAX)]);
+        assert_eq!(
+            run.segment_dps(&run.monsters[0]),
+            [Some(2), None, None, None]
+        );
+        run.monsters[0].damage_at_splits = None;
+        assert_eq!(run.segment_dps(&run.monsters[0]), [None; 4]);
     }
 
     #[test]

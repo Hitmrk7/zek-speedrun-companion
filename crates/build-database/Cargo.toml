@@ -1,6 +1,6 @@
 [package]
 name = "build-database"
-description = "Zek Speedrun Companion: English database builder"
+description = "Hunting Companion: English database builder"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -2,15 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Zek Speedrun Companion</title>
+<title>Hunting Companion</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="main.js"></script>
 </head>
 <body>
-<iframe id="intro" src="intro.html?preview=0" title="Zek Speedrun Companion"></iframe>
+<iframe id="intro" src="intro.html?preview=0" title="Hunting Companion"></iframe>
 <aside class="side">
-  <img class="logo" src="logo.svg" alt="Zek Speedrun Companion" draggable="false" data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region>
+    <img class="logo" src="logo.svg" alt="" draggable="false" data-tauri-drag-region>
+    <div class="brand-text" data-tauri-drag-region><b id="brand-name" data-tauri-drag-region>Hunting</b><span id="brand-app" data-tauri-drag-region>Companion</span></div>
+  </div>
   <button id="home" type="button" class="entry home-entry" aria-pressed="true">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 11L12 4l8.500 7M6 9.500V20h12V9.500"/></svg><span class="entry-name">Home</span>
   </button>
@@ -56,8 +59,9 @@
 <dialog id="update-dialog" aria-labelledby="update-title">
   <h2 id="update-title">Update available</h2>
   <p id="update-text"></p>
+  <p id="update-progress" class="strong" role="status"></p>
   <div class="panel-buttons">
-    <button id="update-yes" type="button" class="button primary">Install</button>
+    <button id="update-yes" type="button" class="button primary">Update now</button>
     <button id="update-no" type="button" class="button">Not now</button>
   </div>
 </dialog>

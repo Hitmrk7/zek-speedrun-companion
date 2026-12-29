@@ -1,4 +1,5 @@
 import { accountButton, accountPage } from './account.js';
+import { showBrand } from './brand.js';
 import { h } from './format.js';
 import { friendPage, friendsPage } from './friends.js';
 import { homePage } from './home.js';
@@ -103,6 +104,7 @@ async function back() {
 
 function followAccount(next) {
   account = next;
+  showBrand(account.user);
   $('account').replaceChildren(accountButton(account, () => go('account')));
   if (place === 'account' && !openRun) page.firstElementChild?.update?.(account, runs);
 }
@@ -177,8 +179,9 @@ async function followFriends() {
 listen('friends', () => followFriends().catch(showError));
 followFriends().catch(showError);
 listen('account', ({ payload }) => followAccount(payload));
-invoke('account').then(followAccount, showError);
+const signedIn = invoke('account');
+signedIn.then(followAccount, showError);
 invoke('current_status').then(showStatus, showError);
 setupOverlays(showError);
-setupUpdates(opening());
+setupUpdates(opening(signedIn.then(({ user }) => user, () => null)));
 draw();

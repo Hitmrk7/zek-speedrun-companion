@@ -30,7 +30,7 @@ fn main() -> io::Result<()> {
         return print_equipment(&database);
     }
     let Some(_lock) = RecorderLock::acquire() else {
-        println!("Zek Speedrun Companion is already recording. Close it first.");
+        println!("Hunting Companion is already recording. Close it first.");
         return Ok(());
     };
     print!("\x1b[2J");
@@ -425,9 +425,8 @@ impl Screen {
 
     fn draw(&self, lines: &[String]) -> io::Result<()> {
         // Retour en haut, puis effacement de la fin de chaque ligne : pas de clignotement.
-        let mut frame = String::from(
-            "\x1b[HZek Speedrun Companion - read-test (Ctrl+C to quit)\x1b[K\n\x1b[K\n",
-        );
+        let mut frame =
+            String::from("\x1b[HHunting Companion - read-test (Ctrl+C to quit)\x1b[K\n\x1b[K\n");
         for line in lines {
             frame += &format!("{line}\x1b[K\n");
         }

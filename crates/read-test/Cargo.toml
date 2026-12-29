@@ -1,6 +1,6 @@
 [package]
 name = "read-test"
-description = "Zek Speedrun Companion: console test program"
+description = "Hunting Companion: console test program"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

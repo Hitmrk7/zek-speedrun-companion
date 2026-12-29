@@ -1,4 +1,4 @@
-# Zek Speedrun Companion
+# Hunting Companion
 
 Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'interface est en anglais.
 
@@ -8,13 +8,13 @@ Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'in
 - Chaque élément se coche, se décoche, se déplace et se redimensionne dans « Options ».
 - **Accueil** : dernière run, PB à battre, progression et semaine en un coup d'œil.
 - **Journal** : toutes les runs, filtrées par monstre, quête, arme, nombre de joueurs et résultat.
-- **Fiche de run** : temps, DPS du joueur, équipement, jewels et skills, comparés à une autre run.
+- **Fiche de run** : temps, DPS moyen et par segment du joueur, équipement, jewels et skills, comparés à une autre run.
 - **Compte facultatif** : on se connecte avec Discord et on retrouve ses runs, ses PB et ses notes sur tous ses appareils, avec une page de profil.
 - **Amis et classement** : on s'ajoute avec un code ami, on visite le profil de l'autre, et un classement compare les meilleurs temps sur les mêmes chasses.
 
 ## Installer
 
-1. Télécharge `Zek-Speedrun-Companion-…-setup.exe` dans la [dernière version](https://github.com/Hitmrk7/zek-speedrun-companion/releases/latest).
+1. Télécharge `Hunting-Companion-…-setup.exe` dans la [dernière version](https://github.com/Hitmrk7/zek-speedrun-companion/releases/latest).
 2. Lance-le. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'a pas de certificat payant : « Informations complémentaires », puis « Exécuter quand même ».
 3. Mets le jeu en fenêtré sans bordure pour voir l'overlay.
 

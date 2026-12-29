@@ -1,7 +1,7 @@
   'use strict';
   (function(){
   function ZekMotion(asset){
-  const {blade,ribbon,letters,glyphs,ink,scarlet}=asset;
+  const {blade,ribbon,ink,scarlet}=asset;
   const {sin,cos,exp,min,max,pow,sqrt,PI,abs}=Math, TAU=2*PI;
   const f=n=>Math.round(n*100)/100;
   const clamp=x=>max(0,min(1,x)),range=(t,a,b)=>clamp((t-a)/(b-a)),smooth=x=>x*x*(3-2*x);
@@ -195,25 +195,40 @@
     b+=star(586,207,ramp(t,.365,.603)*(1-ramp(t,.635,.831)),1.12)+star(79,666,ramp(t,.875,.94)*(1-ramp(t,.955,1.22)),1.55)
     return b+debris(t)
   }
+  // The two lines next to the emblem, both centered on 0. The name comes from an account: always escaped.
+  const FONT="Barlow,'Segoe UI',sans-serif",WIDE=634,LARGEST=197,SMALLEST=52,SMALL=48;
+  const escape=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+  const pen=document.createElement('canvas').getContext('2d');
+  const measure=(text,weight,size)=>{pen.font=weight+' '+size+'px '+FONT;return pen.measureText(text).width};
+  let words=null;
+  function setTitle(name,app){
+    let big=name.toUpperCase();
+    const size=max(SMALLEST,min(LARGEST,LARGEST*WIDE/max(1,measure(big,700,LARGEST))));
+    if(measure(big,700,size)>WIDE+1){
+      const letters=[...big];
+      while(letters.length>1&&measure(letters.join('')+'…',700,size)>WIDE)letters.pop();
+      big=letters.join('').trimEnd()+'…';
+    }
+    const glyphs=[...app.toUpperCase()],natural=measure(glyphs.join(''),600,SMALL);
+    const gap=min(14,(WIDE-natural)/max(1,glyphs.length-1)),left=-(natural+gap*(glyphs.length-1))/2;
+    const text=(s,x,w,z,more)=>'<text x="'+f(x)+'" font-family="'+FONT+'" font-weight="'+w+'" font-size="'+f(z)+'"'+more+'>'+escape(s)+'</text>';
+    words={
+      name:g('translate(0 138) skewX(-11)',text(big,0,700,size,' text-anchor="middle" fill="'+ink+'"')),
+      app:glyphs.map((c,i)=>text(c,left+measure(glyphs.slice(0,i).join(''),600,SMALL)+gap*i,600,SMALL,'')),
+    };
+  }
   function title(t){
-    if(t<1.985)return '';
-    if(t>=2.82)return asset.type;
-    let n='';
-    for(let i=0;i<3;i++){
-      let m=range(t,1.985+.062*i,2.37+.062*i);
-      if(m===0)continue;
-      const u=exit(m),x=120*i+u*177-36;
-      const msk='<clipPath id="z'+i+'"><path d="M-80 -10H'+f(x)+'L'+P(x-20,110)+'H-80Z"/></clipPath>';
-      n+=msk+clip('z'+i,g(T(-26*(1-u),0),fill(letters[i],ink),ramp(m,0,.36)));
-    }
-    let b=g('translate(-240 0) scale(1.38) skewX(-11) translate(20)',n);
+    if(t<1.985||!words)return '';
+    const u=exit(range(t,1.985,2.494)),x=u*760-370;
+    let b=words.name;
+    if(u<1)b='<clipPath id="wipe"><path d="M-420 -60H'+f(x+38)+'L'+P(x-10,190)+'H-420Z"/></clipPath>'+clip('wipe',g(T(-26*(1-u),0),b,ramp(t,1.985,2.15)));
     let sub='';
-    for(let i=0;i<glyphs.length;i++){
-      let m=range(t,2.205+.0125*i,2.588+.0125*i);
+    for(let i=0;i<words.app.length;i++){
+      const m=range(t,2.205+.0125*i,2.588+.0125*i);
       if(m===0)continue;
-      sub+=g(T((i-8)*1.8*(1-exit(m)),7*(1-exit(m))),glyphs[i],smooth(m));
+      sub+=g(T((i-8)*3*(1-exit(m)),12*(1-exit(m))),words.app[i],smooth(m));
     }
-    return b+g('translate(-317 177) scale(1.71305)',sub,1,' fill="#FF654F"')
+    return b+g(T(0,211),sub,1,' fill="#FF654F"')
   }
   function frame(t){
     const move=glide(range(t,1.542,2.295)),impact=exp(-(((t-.958)/.105)**2));
@@ -231,9 +246,9 @@
     s+=rect(-10,-10,1940,1100,'#040609',1-ramp(t,-.14,.36));
     return s
   }
-  return {defs,frame,duration:3.5}
+  return {defs,frame,setTitle,duration:3.5}
 }
-  const film=ZekMotion({"blade":"M59 308C194 163 380 175 502 189L531 150L570 162L630 60Q658 67 680 94L624 192L671 221L654 278L613 260C489 456 245 535 128 633C316 506 473 635 664 524C518 749 239 604 70 678C177 515 356 385 422 298C318 261 172 245 59 308ZM502 189C549 182 611 205 638 236L637 247C581 211 582 263 516 317C574 233 578 196 502 189ZM599 142L621 131L625 154L603 165Z M622 102L644 91L648 114L626 125Z","ribbon":"M312 120C400 16 465 126 541 82Q585 54 613 80Q620 69 627 77Q633 81 625 92L618 104Q611 114 604 99C568 56 535 156 433 108Q365 76 312 120Z","type":"<g transform=\"translate(-240 0) scale(1.38) skewX(-11) translate(20)\" ><path fill=\"#F6F5F1\" fill-rule=\"evenodd\" d=\"M0 0H111V21L50 76H112L99 100H-1V79L61 24H-12Z M123 0H222L210 23H151V39H208V60H151V77H222L210 100H123Z M232 0H260V38L301 0H339L285 48L332 100H294L260 60V100H232Z\"/></g><g transform=\"translate(-317 177) scale(1.71305)\" fill=\"#FF654F\"><g transform=\"translate(0 0)\" ><path fill-rule=\"evenodd\" d=\"M15.6 3.1L13.3 5.2Q11.1 2.8 7.6 2.8C5 2.8 3.7 3.8 3.7 5.4C3.7 7.2 5.4 7.7 8.7 8.5C13.4 9.5 15.7 10.9 15.7 14.4C15.7 18 12.6 20.4 8.1 20.4Q2.7 20.4 -.2 16.9L2.1 14.5Q4.6 17.3 8.3 17.3C10.8 17.3 12.2 16.4 12.2 14.7C12.2 13.1 10.9 12.4 7.1 11.6C2.5 10.5 .2 9 .2 5.7C.2 2 3.3 -.4 7.8 -.4Q12.7 -.4 15.6 3.1Z\"/></g><g transform=\"translate(20.3 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.7C13.2 0 16 2.6 16 6.7C16 10.8 13.2 13.5 8.7 13.5H3.5V20H0ZM3.5 3.2V10.3H8.5C11.1 10.3 12.5 9 12.5 6.7C12.5 4.5 11.1 3.2 8.5 3.2Z\"/></g><g transform=\"translate(40.6 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H14.5V3.1H3.5V8.4H13.3V11.5H3.5V16.9H14.5V20H0Z\"/></g><g transform=\"translate(59.4 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H14.5V3.1H3.5V8.4H13.3V11.5H3.5V16.9H14.5V20H0Z\"/></g><g transform=\"translate(78.2 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.1C14.3 0 18.5 4.1 18.5 10S14.3 20 8.1 20H0ZM3.5 3.2V16.8H8C12.3 16.8 14.9 14.1 14.9 10S12.3 3.2 8 3.2Z\"/></g><g transform=\"translate(101 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.9C13.3 0 16 2.5 16 6.5Q16 11.2 11.5 12.6L16.9 20H12.6L7.8 13.1H3.5V20H0ZM3.5 3.2V10H8.6Q12.5 10 12.5 6.6Q12.5 3.2 8.6 3.2Z\"/></g><g transform=\"translate(122.3 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.6V11.4Q3.6 17.1 8.8 17.1Q14 17.1 14 11.4V0H17.5V11.5Q17.5 20.4 8.8 20.4Q0 20.4 0 11.5Z\"/></g><g transform=\"translate(144.1 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.3L14.2 13.9V0H17.7V20H14.6L3.5 5.8V20H0Z\"/></g><g transform=\"translate(180.1 0)\" ><path fill-rule=\"evenodd\" d=\"M18.5 3.3L16 5.7Q13.7 2.9 10.3 2.9C6.5 2.9 3.6 5.9 3.6 10S6.5 17.1 10.3 17.1Q13.7 17.1 16.1 14.3L18.6 16.6Q15.6 20.4 10.1 20.4C4.4 20.4 0 16 0 10S4.4 -.4 10.3 -.4Q15.5 -.4 18.5 3.3Z\"/></g><g transform=\"translate(202.9 0)\" ><path fill-rule=\"evenodd\" d=\"M10.45 -.4A10.45 10.4 0 1 1 10.45 20.4A10.45 10.4 0 1 1 10.45 -.4ZM10.45 2.9A6.85 7.1 0 1 0 10.45 17.1A6.85 7.1 0 1 0 10.45 2.9Z\"/></g><g transform=\"translate(228.1 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.7L10.2 9.8L16.7 0H20.4V20H16.9V5.8L10.2 15.6L3.5 5.8V20H0Z\"/></g><g transform=\"translate(252.8 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.7C13.2 0 16 2.6 16 6.7C16 10.8 13.2 13.5 8.7 13.5H3.5V20H0ZM3.5 3.2V10.3H8.5C11.1 10.3 12.5 9 12.5 6.7C12.5 4.5 11.1 3.2 8.5 3.2Z\"/></g><g transform=\"translate(270.9 0)\" ><path fill-rule=\"evenodd\" d=\"M0 20L8.8 0H12.2L21 20H17.2L15.3 15.4H5.7L3.8 20ZM7 12.3H14L10.5 4.1Z\"/></g><g transform=\"translate(296.2 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.3L14.2 13.9V0H17.7V20H14.6L3.5 5.8V20H0Z\"/></g><g transform=\"translate(318.8 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.5V20H0Z\"/></g><g transform=\"translate(327.2 0)\" ><path fill-rule=\"evenodd\" d=\"M10.45 -.4A10.45 10.4 0 1 1 10.45 20.4A10.45 10.4 0 1 1 10.45 -.4ZM10.45 2.9A6.85 7.1 0 1 0 10.45 17.1A6.85 7.1 0 1 0 10.45 2.9Z\"/></g><g transform=\"translate(352.4 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.3L14.2 13.9V0H17.7V20H14.6L3.5 5.8V20H0Z\"/></g></g>","letters":["M0 0H111V21L50 76H112L99 100H-1V79L61 24H-12Z","M123 0H222L210 23H151V39H208V60H151V77H222L210 100H123Z","M232 0H260V38L301 0H339L285 48L332 100H294L260 60V100H232Z"],"glyphs":["<g transform=\"translate(0 0)\" ><path fill-rule=\"evenodd\" d=\"M15.6 3.1L13.3 5.2Q11.1 2.8 7.6 2.8C5 2.8 3.7 3.8 3.7 5.4C3.7 7.2 5.4 7.7 8.7 8.5C13.4 9.5 15.7 10.9 15.7 14.4C15.7 18 12.6 20.4 8.1 20.4Q2.7 20.4 -.2 16.9L2.1 14.5Q4.6 17.3 8.3 17.3C10.8 17.3 12.2 16.4 12.2 14.7C12.2 13.1 10.9 12.4 7.1 11.6C2.5 10.5 .2 9 .2 5.7C.2 2 3.3 -.4 7.8 -.4Q12.7 -.4 15.6 3.1Z\"/></g>","<g transform=\"translate(20.3 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.7C13.2 0 16 2.6 16 6.7C16 10.8 13.2 13.5 8.7 13.5H3.5V20H0ZM3.5 3.2V10.3H8.5C11.1 10.3 12.5 9 12.5 6.7C12.5 4.5 11.1 3.2 8.5 3.2Z\"/></g>","<g transform=\"translate(40.6 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H14.5V3.1H3.5V8.4H13.3V11.5H3.5V16.9H14.5V20H0Z\"/></g>","<g transform=\"translate(59.4 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H14.5V3.1H3.5V8.4H13.3V11.5H3.5V16.9H14.5V20H0Z\"/></g>","<g transform=\"translate(78.2 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.1C14.3 0 18.5 4.1 18.5 10S14.3 20 8.1 20H0ZM3.5 3.2V16.8H8C12.3 16.8 14.9 14.1 14.9 10S12.3 3.2 8 3.2Z\"/></g>","<g transform=\"translate(101 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.9C13.3 0 16 2.5 16 6.5Q16 11.2 11.5 12.6L16.9 20H12.6L7.8 13.1H3.5V20H0ZM3.5 3.2V10H8.6Q12.5 10 12.5 6.6Q12.5 3.2 8.6 3.2Z\"/></g>","<g transform=\"translate(122.3 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.6V11.4Q3.6 17.1 8.8 17.1Q14 17.1 14 11.4V0H17.5V11.5Q17.5 20.4 8.8 20.4Q0 20.4 0 11.5Z\"/></g>","<g transform=\"translate(144.1 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.3L14.2 13.9V0H17.7V20H14.6L3.5 5.8V20H0Z\"/></g>","<g transform=\"translate(180.1 0)\" ><path fill-rule=\"evenodd\" d=\"M18.5 3.3L16 5.7Q13.7 2.9 10.3 2.9C6.5 2.9 3.6 5.9 3.6 10S6.5 17.1 10.3 17.1Q13.7 17.1 16.1 14.3L18.6 16.6Q15.6 20.4 10.1 20.4C4.4 20.4 0 16 0 10S4.4 -.4 10.3 -.4Q15.5 -.4 18.5 3.3Z\"/></g>","<g transform=\"translate(202.9 0)\" ><path fill-rule=\"evenodd\" d=\"M10.45 -.4A10.45 10.4 0 1 1 10.45 20.4A10.45 10.4 0 1 1 10.45 -.4ZM10.45 2.9A6.85 7.1 0 1 0 10.45 17.1A6.85 7.1 0 1 0 10.45 2.9Z\"/></g>","<g transform=\"translate(228.1 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.7L10.2 9.8L16.7 0H20.4V20H16.9V5.8L10.2 15.6L3.5 5.8V20H0Z\"/></g>","<g transform=\"translate(252.8 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H8.7C13.2 0 16 2.6 16 6.7C16 10.8 13.2 13.5 8.7 13.5H3.5V20H0ZM3.5 3.2V10.3H8.5C11.1 10.3 12.5 9 12.5 6.7C12.5 4.5 11.1 3.2 8.5 3.2Z\"/></g>","<g transform=\"translate(270.9 0)\" ><path fill-rule=\"evenodd\" d=\"M0 20L8.8 0H12.2L21 20H17.2L15.3 15.4H5.7L3.8 20ZM7 12.3H14L10.5 4.1Z\"/></g>","<g transform=\"translate(296.2 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.3L14.2 13.9V0H17.7V20H14.6L3.5 5.8V20H0Z\"/></g>","<g transform=\"translate(318.8 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.5V20H0Z\"/></g>","<g transform=\"translate(327.2 0)\" ><path fill-rule=\"evenodd\" d=\"M10.45 -.4A10.45 10.4 0 1 1 10.45 20.4A10.45 10.4 0 1 1 10.45 -.4ZM10.45 2.9A6.85 7.1 0 1 0 10.45 17.1A6.85 7.1 0 1 0 10.45 2.9Z\"/></g>","<g transform=\"translate(352.4 0)\" ><path fill-rule=\"evenodd\" d=\"M0 0H3.3L14.2 13.9V0H17.7V20H14.6L3.5 5.8V20H0Z\"/></g>"],"ink":"#F6F5F1","scarlet":"#FF513B"});
+  const film=ZekMotion({"blade":"M59 308C194 163 380 175 502 189L531 150L570 162L630 60Q658 67 680 94L624 192L671 221L654 278L613 260C489 456 245 535 128 633C316 506 473 635 664 524C518 749 239 604 70 678C177 515 356 385 422 298C318 261 172 245 59 308ZM502 189C549 182 611 205 638 236L637 247C581 211 582 263 516 317C574 233 578 196 502 189ZM599 142L621 131L625 154L603 165Z M622 102L644 91L648 114L626 125Z","ribbon":"M312 120C400 16 465 126 541 82Q585 54 613 80Q620 69 627 77Q633 81 625 92L618 104Q611 114 604 99C568 56 535 156 433 108Q365 76 312 120Z","ink":"#F6F5F1","scarlet":"#FF513B"});
   const intro=document.getElementById('intro'), scene=document.getElementById('scene');
   const settings=new URLSearchParams(location.search);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -279,7 +294,16 @@
     timeout=setTimeout(()=>finish('complete'),film.duration*1000/speed+85);
     return pending;
   }
+  // Measured once the font is there. It may arrive late: an image already finished is drawn again.
+  async function setTitle(name,app){
+    await Promise.all([700,600].map(weight=>document.fonts.load(weight+' 48px Barlow').catch(()=>{})));
+    film.setTitle(name,app);
+    last=-1;
+    if(state==='done')draw(film.duration);
+  }
+  if(window.parent===window)setTitle('Hunting','Companion');
   window.ZekIntro=Object.freeze({
+    setTitle,
     play:()=>play(),skip:()=>finish('skipped'),
     get state(){return state},get finished(){return pending},duration:film.duration/speed
   });

@@ -1,4 +1,4 @@
-//! Zek Speedrun Companion : liste des runs, fiche de run et overlay.
+//! Hunting Companion : liste des runs, fiche de run et overlay.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

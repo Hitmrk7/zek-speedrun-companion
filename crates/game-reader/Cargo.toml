@@ -1,6 +1,6 @@
 [package]
 name = "game-reader"
-description = "Zek Speedrun Companion: read-only Monster Hunter Wilds reader"
+description = "Hunting Companion: read-only Monster Hunter Wilds reader"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -7,7 +7,7 @@ use crate::{Monster, MonsterStatus};
 pub const SPLIT_PERCENTS: [u8; 3] = [75, 50, 25];
 
 /// Au-delà de ce trou sans lecture, l'instant exact d'un passage est inconnu.
-const MAX_GAP_MS: u32 = 1_000;
+pub const MAX_GAP_MS: u32 = 1_000;
 
 /// `None` : palier pas encore atteint, ou manqué.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +16,13 @@ pub struct SplitTimes {
     pub hp50: Option<u32>,
     pub hp25: Option<u32>,
     pub end: Option<u32>,
+}
+
+impl SplitTimes {
+    /// Dans l'ordre de la chasse.
+    pub fn all(self) -> [Option<u32>; 4] {
+        [self.hp75, self.hp50, self.hp25, self.end]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

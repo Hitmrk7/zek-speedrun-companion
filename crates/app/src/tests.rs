@@ -28,6 +28,7 @@ fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
         max_health: Some(7_000.0),
         outcome: (times[3] > 0).then_some(MonsterStatus::Dead),
         splits: splits(times),
+        damage_at_splits: None,
     }
 }
 
@@ -57,6 +58,7 @@ pub fn run(times: [u32; 4]) -> RunRecord {
         equipment: None,
         damage: None,
         dps: None,
+        first_hit_ms: None,
         monsters: vec![monster(26, times)],
         rejected_health_readings: 0,
     }

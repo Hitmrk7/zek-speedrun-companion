@@ -18,7 +18,7 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 1. **Cloudflare**, https://dash.cloudflare.com : créer un compte gratuit.
 2. **Base** : « D1 SQL database », « Create Database », nom `zek-companion`. Dans « Console », coller `server/schema.sql` et exécuter.
 3. **Serveur** : « Workers & Pages », « Create application », « Start with Hello World », nom `zek-companion`. Remplacer le code par `server/worker.js` et déployer. Noter l'adresse en `workers.dev`.
-4. **Discord**, https://discord.com/developers/applications : créer une application « Zek Speedrun Companion ». Dans « OAuth2 », ajouter l'adresse de retour : l'adresse du serveur suivie de `/callback`.
+4. **Discord**, https://discord.com/developers/applications : créer une application « Hunting Companion ». Dans « OAuth2 », ajouter l'adresse de retour : l'adresse du serveur suivie de `/callback`.
 5. **Réglages du serveur** chez Cloudflare :
    - liaison D1 nommée `DB` vers la base (le nom ne se modifie pas ensuite : il faut la supprimer et la refaire) ;
    - variable `DISCORD_CLIENT_ID` : l'identifiant de l'application Discord ;

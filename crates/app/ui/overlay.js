@@ -43,7 +43,7 @@ function draw() {
   // Only the timer changes most of the time: the rest is kept so its animation is not cut.
   if (box?.dataset.key === key) return box.lastElementChild.replaceWith(timer);
   const next = h('div', { class: 'box' },
-    !compact && h('div', { class: 'head' }, h('img', { src: 'logo.svg#svgView(viewBox(0,0,520,555))', alt: '' }),
+    !compact && h('div', { class: 'head' }, h('img', { src: 'logo.svg', alt: '' }),
       h('span', {}, shown.title), h('span', {}, shown.status)),
     !compact && h('div', { class: 'rows' },
       h('div', { class: 'row labels' }, ['HP', 'PB', 'Diff', 'Time'].map((label) => h('span', {}, label))),

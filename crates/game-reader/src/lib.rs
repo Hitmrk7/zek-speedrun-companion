@@ -1,4 +1,4 @@
-//! Zek Speedrun Companion : lecture de Monster Hunter Wilds, sans interface.
+//! Hunting Companion : lecture de Monster Hunter Wilds, sans interface.
 //!
 //! Lecture seule : aucune écriture en mémoire, aucune injection.
 //! Voir les limites du logiciel dans `README.md`.

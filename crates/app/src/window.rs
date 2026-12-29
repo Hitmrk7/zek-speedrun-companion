@@ -15,7 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, Sh
 use crate::store::Settings;
 use crate::{App, lock};
 
-pub const TITLE: &str = "Zek Speedrun Companion";
+pub const TITLE: &str = "Hunting Companion";
 /// Taille de la maquette, avec une marge pour l'ombre.
 const WIDTH: f64 = 404.0 + 2.0 * MARGIN;
 const HEIGHT: f64 = 334.0 + 2.0 * MARGIN;
@@ -194,9 +194,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 
 fn create_overlay(app: &AppHandle, overlay: Overlay) -> tauri::Result<()> {
     let (page, title) = match overlay {
-        Overlay::Timer => ("overlay.html", "Zek Speedrun Overlay"),
-        Overlay::Monsters => ("monsters.html", "Zek Speedrun Monsters"),
-        Overlay::Meter => ("meter.html", "Zek Speedrun Meter"),
+        Overlay::Timer => ("overlay.html", "Hunting Companion Overlay"),
+        Overlay::Monsters => ("monsters.html", "Hunting Companion Monsters"),
+        Overlay::Meter => ("meter.html", "Hunting Companion Meter"),
     };
     let (width, height) = overlay.size(&Settings::default());
     let window = build(|| {

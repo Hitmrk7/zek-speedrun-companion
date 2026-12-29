@@ -36,9 +36,9 @@ execFileSync(process.execPath, [
 
 const built = process.env.ZEK_TEST_VERSION ?? version;
 const bundle = path.join(target, 'release/bundle/nsis');
-const original = path.join(bundle, `Zek Speedrun Companion_${built}_x64-setup.exe`);
+const original = path.join(bundle, `Hunting Companion_${built}_x64-setup.exe`);
 // Sans espaces : GitHub les remplacerait par des points.
-const name = `Zek-Speedrun-Companion-${built}-setup.exe`;
+const name = `Hunting-Companion-${built}-setup.exe`;
 const output = process.env.ZEK_OUTPUT ?? path.join(root, 'dist');
 fs.mkdirSync(output, { recursive: true });
 fs.copyFileSync(original, path.join(output, name));

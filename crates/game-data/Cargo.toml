@@ -1,6 +1,6 @@
 [package]
 name = "game-data"
-description = "Zek Speedrun Companion: English names and skill effects"
+description = "Hunting Companion: English names and skill effects"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -1,5 +1,5 @@
 {
-  "productName": "Zek Speedrun Companion",
+  "productName": "Hunting Companion",
   "identifier": "perso.zek-speedrun-companion",
   "build": {
     "frontendDist": "ui"
@@ -27,7 +27,8 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer.nsh"
       }
     }
   },
