@@ -1,0 +1,43 @@
+# Le serveur des comptes
+
+**État : en ligne depuis le 29 décembre 2026.** `https://zek-companion.galadeuxfois.workers.dev`
+
+Vérifié en ligne : la page, la lecture de la base, le renvoi vers Discord, le refus d'une fausse clé. Vérifié par l'utilisateur le même jour, avec la version d'essai 0.5.0 : vraie connexion Discord et synchronisation entre son PC et sa MSI Claw.
+
+## Fichiers
+
+- `server/worker.js` : tout le serveur, sans dépendance
+- `server/schema.sql` : les tables
+- `server/local.mjs` : le même serveur sur ce PC, avec un faux Discord
+- `server/test.mjs` : les tests
+
+## Mise en place, une seule fois
+
+Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes lui-même.
+
+1. **Cloudflare**, https://dash.cloudflare.com : créer un compte gratuit.
+2. **Base** : « D1 SQL database », « Create Database », nom `zek-companion`. Dans « Console », coller `server/schema.sql` et exécuter.
+3. **Serveur** : « Workers & Pages », « Create application », « Start with Hello World », nom `zek-companion`. Remplacer le code par `server/worker.js` et déployer. Noter l'adresse en `workers.dev`.
+4. **Discord**, https://discord.com/developers/applications : créer une application « Zek Speedrun Companion ». Dans « OAuth2 », ajouter l'adresse de retour : l'adresse du serveur suivie de `/callback`.
+5. **Réglages du serveur** chez Cloudflare :
+   - liaison D1 nommée `DB` vers la base (le nom ne se modifie pas ensuite : il faut la supprimer et la refaire) ;
+   - variable `DISCORD_CLIENT_ID` : l'identifiant de l'application Discord ;
+   - secret `DISCORD_CLIENT_SECRET` : son secret. L'utilisateur le colle lui-même chez Cloudflare, jamais ailleurs.
+6. **Logiciel** : mettre l'adresse du serveur, sans barre à la fin, dans `SERVER` (`crates/app/src/account.rs`).
+7. Tester sur deux vrais appareils avant de publier.
+
+## Limites
+
+- Offre gratuite de Cloudflare, vérifiée le 29 décembre 2026 : 100 000 demandes et 100 000 lignes écrites par jour, 500 Mo par base. Un logiciel ouvert fait environ 30 demandes par heure.
+- Par compte : 30 Mo de runs compressées. Les runs de plus restent sur l'appareil, et le logiciel le dit.
+- Changer le secret Discord annule seulement les connexions en cours dans un navigateur.
+
+## Sécurité
+
+- Le serveur garde l'empreinte de la clé de connexion, pas la clé. Chaque demande ne voit que les données de son propre compte.
+- Discord renvoie toujours le navigateur vers l'appareil qui a commencé la connexion (`127.0.0.1`), avec un code de 2 minutes inutilisable sans le secret resté dans le logiciel.
+- L'accès donné par Discord sert une fois, pour lire identifiant, pseudo et photo, puis il est oublié.
+
+## Essayer sur le PC
+
+`node server/local.mjs`, puis lancer la version d'essai avec `ZEK_SERVER=http://127.0.0.1:8787` et un dossier d'essai dans `ZEK_LOGS`.

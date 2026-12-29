@@ -49,6 +49,8 @@ pub struct RunRow {
     pub official_ms: Option<u32>,
     pub pb: PbStatus,
     pub has_note: bool,
+    /// Seulement si elle vient d'un autre appareil du même compte.
+    pub device: Option<String>,
 }
 
 /// Une run avec laquelle comparer.
@@ -216,6 +218,7 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
         official_ms: run.official_ms,
         pb: pb_status(runs, index),
         has_note,
+        device: None,
     }
 }
 

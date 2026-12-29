@@ -1,0 +1,276 @@
+// Serveur des comptes : connexion avec Discord, runs et notes de chaque utilisateur.
+// Fait pour l'offre gratuite de Cloudflare (Workers + D1). Aucune dépendance.
+// Réglages attendus : DB (base D1), DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET.
+
+const MINUTE = 60_000;
+const PAGE = 20;
+const MAX_RUN = 400_000;
+const MAX_NOTE = 20_000;
+const MAX_BODY = 500_000;
+/** Par compte, pour qu'une seule personne ne remplisse pas les 500 Mo gratuits. */
+const MAX_ACCOUNT = 30_000_000;
+const RUN_ID = /^[\w-]{1,100}$/;
+
+class Refused extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const encoder = new TextEncoder();
+const toBase64Url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+  .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const fromBase64Url = (text) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+const random = () => toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+const sha256 = async (text) => toBase64Url(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+
+const signingKey = (env, usage) => crypto.subtle.importKey('raw', encoder.encode(env.DISCORD_CLIENT_SECRET),
+  { name: 'HMAC', hash: 'SHA-256' }, false, [usage]);
+
+/** Un texte signé et daté : rien à garder dans la base pendant la connexion. */
+async function sign(env, kind, data, lifetime) {
+  const text = toBase64Url(encoder.encode(JSON.stringify({ ...data, kind, expires: Date.now() + lifetime })));
+  const signature = await crypto.subtle.sign('HMAC', await signingKey(env, 'sign'), encoder.encode(text));
+  return `${text}.${toBase64Url(signature)}`;
+}
+
+async function unsign(env, kind, signed) {
+  try {
+    const [text, signature] = String(signed).split('.');
+    const valid = await crypto.subtle.verify('HMAC', await signingKey(env, 'verify'), fromBase64Url(signature), encoder.encode(text));
+    const data = valid && JSON.parse(new TextDecoder().decode(fromBase64Url(text)));
+    if (data && data.kind === kind && data.expires > Date.now()) return data;
+  } catch { /* même réponse que pour une signature fausse */ }
+  throw new Refused(400, 'This sign-in has expired. Start again from the app.');
+}
+
+const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const redirect = (url) => new Response(null, { status: 302, headers: { Location: String(url), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+
+function page(title, body, status = 200) {
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>${title}</title><style>body{max-width:620px;margin:12vh auto;padding:0 24px;background:#0b0e12;color:#f6f5f1;font:18px/1.5 'Segoe UI',sans-serif}h1{line-height:1.15}li{margin:6px 0}</style>
+<h1>${title}</h1>${body}</html>`;
+  return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+}
+
+const PRIVACY = `<p>Your account keeps only what is needed to find your runs on your devices:</p>
+<ul><li>your Discord ID, name and picture. Not your email address, and never your password;</li>
+<li>your own runs and the notes you write;</li>
+<li>the name you give to each device, and when it last synced.</li></ul>
+<p>Nothing about the other hunters is sent, except how many players there were. Your runs are not visible to other users.</p>
+<p>To erase everything from the server, open your account in the app and choose “Delete account”.</p>`;
+
+async function readJson(request) {
+  if (Number(request.headers.get('Content-Length')) > MAX_BODY) throw new Refused(413, 'This is too large.');
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new Refused(413, 'This is too large.');
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data === 'object') return data;
+  } catch { /* refusé juste après */ }
+  throw new Refused(400, 'Invalid request.');
+}
+
+function text(value, longest, shortest = 1) {
+  if (typeof value !== 'string' || value.length < shortest || value.length > longest) throw new Refused(400, 'Invalid request.');
+  return value;
+}
+
+const discord = (env) => env.DISCORD_URL ?? 'https://discord.com';
+
+/** Le logiciel ouvre cette adresse dans le navigateur. La réponse reviendra au logiciel, sur le même appareil. */
+async function login(url, env) {
+  const port = Number(url.searchParams.get('port'));
+  const challenge = url.searchParams.get('challenge') ?? '';
+  const state = url.searchParams.get('state') ?? '';
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || !/^[\w-]{43}$/.test(challenge) || !/^[\w-]{20,64}$/.test(state)) {
+    throw new Refused(400, 'Start signing in from the app.');
+  }
+  const target = new URL('/oauth2/authorize', discord(env));
+  target.search = new URLSearchParams({
+    client_id: env.DISCORD_CLIENT_ID,
+    response_type: 'code',
+    scope: 'identify',
+    redirect_uri: `${url.origin}/callback`,
+    state: await sign(env, 'login', { port, challenge, state }, 10 * MINUTE),
+  });
+  return redirect(target);
+}
+
+async function discordUser(env, code, redirectUri) {
+  const headers = { 'User-Agent': 'DiscordBot (https://github.com/Hitmrk7/zek-speedrun-companion, 1)' };
+  const answer = await fetch(`${discord(env)}/api/v10/oauth2/token`, {
+    method: 'POST',
+    headers,
+    body: new URLSearchParams({
+      client_id: env.DISCORD_CLIENT_ID,
+      client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+    }),
+  });
+  if (!answer.ok) throw new Refused(502, 'Discord refused the sign-in. Try again from the app.');
+  const { access_token: token } = await answer.json();
+  const profile = await fetch(`${discord(env)}/api/v10/users/@me`, { headers: { ...headers, Authorization: `Bearer ${token}` } });
+  if (!profile.ok) throw new Refused(502, 'Discord did not answer. Try again from the app.');
+  return profile.json();
+}
+
+async function callback(url, env) {
+  const { port, challenge, state } = await unsign(env, 'login', url.searchParams.get('state'));
+  const back = new URL(`http://127.0.0.1:${port}/`);
+  back.searchParams.set('state', state);
+  const code = url.searchParams.get('code');
+  if (!code) {
+    back.searchParams.set('error', 'cancelled');
+    return redirect(back);
+  }
+  const profile = await discordUser(env, code, `${url.origin}/callback`);
+  const user = await env.DB.prepare(`INSERT INTO users (id, discord_id, name, avatar, created_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (discord_id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar RETURNING id`)
+    .bind(random(), String(profile.id), String(profile.global_name || profile.username).slice(0, 64), profile.avatar ?? null, Date.now()).first();
+  // Inutilisable sans le secret resté dans le logiciel qui a commencé la connexion.
+  back.searchParams.set('code', await sign(env, 'code', { user: user.id, challenge }, 2 * MINUTE));
+  return redirect(back);
+}
+
+async function token(request, env) {
+  const body = await readJson(request);
+  const { user, challenge } = await unsign(env, 'code', body.code);
+  if (await sha256(text(body.verifier, 100)) !== challenge) throw new Refused(400, 'This sign-in was started by another app.');
+  const deviceId = text(body.device_id, 64, 16);
+  const device = text(body.device, 40);
+  const value = random();
+  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, device_id, device, created_at, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+    ON CONFLICT (user_id, device_id) DO UPDATE SET token_hash = ?1, device = ?4, created_at = ?5, last_seen = ?5`)
+    .bind(await sha256(value), user, deviceId, device, Date.now()).run();
+  return json({ token: value, user: await profile(env, user) });
+}
+
+async function profile(env, id) {
+  const user = await env.DB.prepare('SELECT id, discord_id, name, avatar, created_at FROM users WHERE id = ?').bind(id).first();
+  if (!user) throw new Refused(401, 'This account no longer exists.');
+  const { discord_id: discordId, avatar, ...rest } = user;
+  const picture = avatar && /^\w+$/.test(avatar) ? `https://cdn.discordapp.com/avatars/${discordId}/${avatar}.png?size=128` : null;
+  return { ...rest, discord_id: discordId, avatar: picture };
+}
+
+async function session(request, env) {
+  const value = request.headers.get('Authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];
+  const found = value && await env.DB.prepare('SELECT * FROM sessions WHERE token_hash = ?').bind(await sha256(value)).first();
+  if (!found) throw new Refused(401, 'You were signed out on this device.');
+  if (Date.now() - found.last_seen > 10 * MINUTE) {
+    await env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE token_hash = ?').bind(Date.now(), found.token_hash).run();
+  }
+  return found;
+}
+
+const next = (env, user) => env.DB.prepare('UPDATE users SET seq = seq + 1 WHERE id = ?').bind(user);
+
+async function account(env, { user_id: user, device_id: current }) {
+  const { results } = await env.DB.prepare('SELECT device_id, device, last_seen FROM sessions WHERE user_id = ? ORDER BY created_at').bind(user).all();
+  const { count } = await env.DB.prepare('SELECT COUNT(*) AS count FROM runs WHERE user_id = ?').bind(user).first();
+  return json({
+    user: await profile(env, user),
+    runs: count,
+    devices: results.map((row) => ({ id: row.device_id, name: row.device, last_seen: row.last_seen, current: row.device_id === current })),
+  });
+}
+
+/** Tout ce qui a changé depuis la dernière fois, par petites pages. */
+async function changes(url, env, { user_id: user }) {
+  const since = Number(url.searchParams.get('since') ?? 0);
+  if (!Number.isSafeInteger(since) || since < 0) throw new Refused(400, 'Invalid request.');
+  const read = (query) => env.DB.prepare(query).bind(user, since, PAGE + 1);
+  const [runs, notes] = (await env.DB.batch([
+    read('SELECT seq, id, device, data FROM runs WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?'),
+    read('SELECT seq, run_id, text FROM notes WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?'),
+  ])).map(({ results }) => results);
+  // Chaque changement a son propre numéro : on s'arrête au dernier numéro dont tout ce qui précède est connu.
+  const all = [...runs, ...notes].sort((a, b) => a.seq - b.seq);
+  const more = all.length > PAGE;
+  const last = all.slice(0, PAGE).at(-1)?.seq ?? since;
+  const upTo = (rows) => rows.filter((row) => row.seq <= last);
+  return json({ seq: last, more, runs: upTo(runs), notes: upTo(notes) });
+}
+
+async function addRun(request, env, id, { user_id: user, device }) {
+  const data = text((await readJson(request)).data, MAX_RUN);
+  if (!/^[A-Za-z0-9+/]+=*$/.test(data)) throw new Refused(400, 'Invalid request.');
+  if (await env.DB.prepare('SELECT 1 FROM runs WHERE user_id = ? AND id = ?').bind(user, id).first()) return json({});
+  const { size } = await env.DB.prepare('SELECT COALESCE(SUM(LENGTH(data)), 0) AS size FROM runs WHERE user_id = ?').bind(user).first();
+  if (size + data.length > MAX_ACCOUNT) throw new Refused(507, 'Your account is full. New runs stay on this device.');
+  // Une run enregistrée ne change jamais : la première copie reçue est gardée.
+  await env.DB.batch([next(env, user), env.DB.prepare(`INSERT INTO runs (user_id, id, seq, device, data)
+    SELECT id, ?2, seq, ?3, ?4 FROM users WHERE id = ?1 ON CONFLICT DO NOTHING`).bind(user, id, device, data)]);
+  return json({});
+}
+
+/** `base` : le numéro de la note que l'appareil connaissait. S'il a changé, un autre appareil a écrit entre-temps. */
+async function saveNote(request, env, run, { user_id: user }) {
+  const body = await readJson(request);
+  const value = text(body.text, MAX_NOTE, 0);
+  if (!Number.isSafeInteger(body.base)) throw new Refused(400, 'Invalid request.');
+  const { results } = (await env.DB.batch([next(env, user), env.DB.prepare(`INSERT INTO notes (user_id, run_id, seq, text)
+    SELECT id, ?2, seq, ?3 FROM users WHERE id = ?1 AND (?4 = 0 OR EXISTS (SELECT 1 FROM notes WHERE user_id = ?1 AND run_id = ?2))
+    ON CONFLICT DO UPDATE SET seq = excluded.seq, text = excluded.text WHERE notes.seq = ?4 RETURNING seq`)
+    .bind(user, run, value, body.base)]))[1];
+  if (!results.length) throw new Refused(409, 'This note was changed on another device.');
+  return json({ seq: results[0].seq });
+}
+
+async function deleteAccount(env, { user_id: user }) {
+  await env.DB.batch([...['runs', 'notes', 'sessions'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user)),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user)]);
+  return json({});
+}
+
+async function signOut(env, { user_id: user }, device) {
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND device_id = ?').bind(user, device).run();
+  return json({});
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const [first = '', second] = url.pathname.split('/').slice(1).map(decodeURIComponent);
+  const action = `${request.method} /${first}${second == null ? '' : '/:id'}`;
+  switch (action) {
+    case 'GET /': return page('Zek Speedrun Companion', '<p>This server keeps the accounts of the app. Sign in from the app itself.</p><p><a href="/privacy" style="color:inherit">What is kept</a></p>');
+    case 'GET /privacy': return page('What your account keeps', PRIVACY);
+    case 'GET /login': return login(url, env);
+    case 'GET /callback': return callback(url, env);
+    case 'POST /token': return token(request, env);
+    default:
+  }
+  const user = await session(request, env);
+  switch (action) {
+    case 'GET /account': return account(env, user);
+    case 'DELETE /account': return deleteAccount(env, user);
+    case 'POST /logout': return signOut(env, user, user.device_id);
+    case 'DELETE /devices/:id': return signOut(env, user, second);
+    case 'GET /changes': return changes(url, env, user);
+    default:
+  }
+  if (second != null && !RUN_ID.test(second)) throw new Refused(400, 'Invalid request.');
+  if (action === 'PUT /runs/:id') return addRun(request, env, second, user);
+  if (action === 'PUT /notes/:id') return saveNote(request, env, second, user);
+  throw new Refused(404, 'Not found.');
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (error) {
+      const known = error instanceof Refused;
+      if (!known) console.error(error);
+      const [status, message] = known ? [error.status, error.message] : [500, 'The server had a problem. Try again later.'];
+      // Pendant la connexion, c'est une personne qui lit la réponse dans son navigateur.
+      const seen = ['/login', '/callback'].includes(new URL(request.url).pathname);
+      return seen ? page('Sign-in did not work', `<p>${message}</p>`, status) : json({ error: message }, status);
+    }
+  },
+};

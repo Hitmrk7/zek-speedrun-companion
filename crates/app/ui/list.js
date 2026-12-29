@@ -13,7 +13,7 @@ const RESULTS = {
   other: ['Not cleared', (run) => run.result !== 'Cleared'],
 };
 
-const monsterNames = (run) => run.monsters.map((monster) => monster.name).join(', ') || 'No target seen';
+export const monsterNames = (run) => run.monsters.map((monster) => monster.name).join(', ') || 'No target seen';
 const questKey = (run) => (run.quest_kind === 'Investigation' ? 'Investigation' : run.quest);
 const questInfo = (run) => [
   run.quest_kind === 'Investigation' ? null : run.quest_kind,
@@ -160,7 +160,7 @@ export function listPage(runs, open, changed) {
       h('td', { class: 'right' }, timeCell(run)),
       h('td', {}, h('div', {}, new Date(run.started_at_ms).toLocaleDateString('en-US', { dateStyle: 'medium' })),
         h('div', { class: 'small muted' }, new Date(run.started_at_ms).toLocaleTimeString('en-US', { timeStyle: 'short' }),
-          run.has_note && ' · Note')));
+          run.device && ` · ${run.device}`, run.has_note && ' · Note')));
 
     const grouped = runs.filter(inGroup);
     root.replaceChildren(

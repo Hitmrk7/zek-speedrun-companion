@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod bar;
 mod meter;
 mod overlay;
@@ -9,6 +10,7 @@ mod recorder;
 #[cfg(debug_assertions)]
 mod simulation;
 mod store;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod update;
@@ -20,6 +22,7 @@ use std::ptr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use account::Account;
 use game_data::Database;
 use game_reader::{Journal, RecorderLock, SavedRun};
 use recorder::{Recorder, Status};
@@ -46,6 +49,7 @@ pub struct App {
     active: [AtomicBool; Overlay::ALL.len()],
     places: Mutex<[window::Place; Overlay::ALL.len()]>,
     moving: Mutex<Option<Overlay>>,
+    account: Account,
 }
 
 /// Un verrou « empoisonné » par un plantage ailleurs garde des données utilisables.
@@ -57,12 +61,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn list_runs(app: State<App>) -> Vec<RunRow> {
     let runs = lock(&app.runs);
     let notes = lock(&app.notes);
+    let devices = app.account.other_devices();
     (0..runs.len())
         .map(|index| {
             let has_note = notes
                 .as_ref()
                 .is_some_and(|notes| notes.contains_key(&runs[index].id));
-            view::row(&app.database, &runs, index, has_note)
+            RunRow {
+                device: devices.get(&runs[index].id).cloned(),
+                ..view::row(&app.database, &runs, index, has_note)
+            }
         })
         .collect()
 }
@@ -82,20 +90,29 @@ fn run_details(app: State<App>, id: &str) -> Result<RunDetails, String> {
 }
 
 #[tauri::command]
-fn save_note(app: State<App>, id: String, text: String) -> Result<(), String> {
+fn save_note(
+    app: State<App>,
+    id: String,
+    text: String,
+    previous: String,
+) -> Result<String, String> {
     let mut notes = lock(&app.notes);
     let notes = notes
         .as_mut()
         .ok_or("The notes file is damaged, nothing was changed.")?;
     let mut changed = notes.clone();
+    // La note a pu arriver d'un autre appareil pendant l'écriture.
+    let current = changed.get(&id).map_or("", String::as_str);
+    let text = sync::merge_note(&previous, &text, current);
     if text.trim().is_empty() {
         changed.remove(&id);
     } else {
-        changed.insert(id, text);
+        changed.insert(id, text.clone());
     }
     store::save(&app.folder.join(NOTES), &changed).map_err(|error| error.to_string())?;
     *notes = changed;
-    Ok(())
+    app.account.wake();
+    Ok(text)
 }
 
 #[tauri::command]
@@ -244,6 +261,14 @@ fn main() {
             drag_overlay,
             shift_overlay,
             overlay_layout,
+            account::account,
+            account::profile,
+            account::sign_in,
+            account::cancel_sign_in,
+            account::sign_out,
+            account::sign_out_device,
+            account::delete_account,
+            account::sync_now,
             update::current_version,
             update::check_update,
             update::install_update,
@@ -256,6 +281,7 @@ fn main() {
             if let Err(error) = window::create(&handle) {
                 fail(&format!("The window could not be opened.\n\n{error}"));
             }
+            tauri::async_runtime::spawn(account::keep_in_sync(handle.clone()));
             let recorder = Recorder::new(handle, journal);
             std::thread::spawn(move || {
                 #[cfg(debug_assertions)]
@@ -311,6 +337,7 @@ fn load(folder: PathBuf, icons: PathBuf) -> (App, Journal) {
         }
     };
     let settings: Settings = store::load(&folder.join(SETTINGS)).unwrap_or_default();
+    let account = Account::load(&folder);
     let app = App {
         database: Database::load().expect("base de données intégrée au programme"),
         runs: Mutex::new(runs),
@@ -325,6 +352,7 @@ fn load(folder: PathBuf, icons: PathBuf) -> (App, Journal) {
         active: Default::default(),
         places: Mutex::default(),
         moving: Mutex::default(),
+        account,
     };
     (app, journal)
 }

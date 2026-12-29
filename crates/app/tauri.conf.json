@@ -8,7 +8,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' http://icon.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self'"
+      "csp": "default-src 'self'; img-src 'self' http://icon.localhost https://cdn.discordapp.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self'"
     }
   },
   "bundle": {

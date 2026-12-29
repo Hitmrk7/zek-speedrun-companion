@@ -44,6 +44,11 @@ Lus pour comprendre le nom et le sens des champs. Aucun code n'en est copié.
 - Licence : MIT ou Apache-2.0
 - Version utilisée : 2.14.1, pour les mises à jour.
 
+## Bibliothèques du compte en ligne
+
+- reqwest, sha2, base64, getrandom et flate2 (MIT ou Apache-2.0), rustls (Apache-2.0, ISC ou MIT), ring (Apache-2.0 et ISC), tokio (MIT)
+- Déjà utilisées par Tauri ou son module de mises à jour, sauf quelques versions. Le serveur n'a aucune dépendance.
+
 ## Barlow
 
 - Projet : https://github.com/jpt/barlow, fichiers pris sur https://github.com/google/fonts

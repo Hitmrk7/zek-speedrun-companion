@@ -261,6 +261,7 @@ impl Recorder {
             view
         };
         self.result_until = Some(Instant::now() + KEEP_RESULT);
+        state.account.wake();
         self.show(view);
         let _ = self.app.emit("runs-changed", ());
     }

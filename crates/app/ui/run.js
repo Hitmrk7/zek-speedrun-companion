@@ -220,8 +220,9 @@ export function runPage(details, { load, saveNote }) {
     const text = note.value;
     if (text === lastSaved) return;
     try {
-      await saveNote(text);
-      lastSaved = text;
+      lastSaved = await saveNote(text, lastSaved);
+      // Another device changed it at the same time: both texts are kept.
+      if (lastSaved !== text && note.value === text) note.value = lastSaved;
       saved.textContent = 'Saved';
     } catch (error) {
       saved.textContent = `Not saved: ${error}`;

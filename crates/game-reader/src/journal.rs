@@ -68,6 +68,16 @@ pub struct SavedRun {
     pub run: RunRecord,
 }
 
+impl SavedRun {
+    /// Relit le journal d'une run. `None` si elle a été coupée avant la fin.
+    pub fn parse(id: String, text: &str) -> Option<serde_json::Result<Self>> {
+        // La fin de run est toujours la dernière ligne ; elle manque si la run a été coupée.
+        let last = text.lines().last()?;
+        last.contains(r#""type":"run_finished""#)
+            .then(|| serde_json::from_str(last).map(|run| Self { id, run }))
+    }
+}
+
 pub struct Journal {
     folder: PathBuf,
     file: Option<File>,
@@ -134,22 +144,14 @@ impl Journal {
             {
                 continue;
             }
-            // La fin de run est toujours la dernière ligne ; elle manque si la run a été coupée.
             let text = fs::read_to_string(&path)?;
-            let Some(last) = text.lines().last() else {
-                continue;
-            };
-            if !last.contains(r#""type":"run_finished""#) {
-                continue;
-            }
-            match serde_json::from_str(last) {
-                Ok(run) => runs.push(SavedRun {
-                    id: path
-                        .file_stem()
-                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-                    run,
-                }),
-                Err(_) => unreadable += 1,
+            let id = path
+                .file_stem()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            match SavedRun::parse(id, &text) {
+                Some(Ok(saved)) => runs.push(saved),
+                Some(Err(_)) => unreadable += 1,
+                None => {}
             }
         }
         runs.sort_by_key(|saved: &SavedRun| saved.run.started_at_ms);

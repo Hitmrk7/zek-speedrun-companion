@@ -20,6 +20,20 @@ Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre de
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
 - **Best possible time** : somme du meilleur temps de chaque segment, toutes runs comparables confondues. Ce n'est pas la colonne PB, qui vient toujours d'une seule run.
 
+## Compte et profil
+
+En bas à gauche de la fenêtre. Facultatif : sans compte, aucune run ne quitte l'appareil.
+
+- **Connexion** : « Sign in with Discord » ouvre le navigateur. Le logiciel ne voit jamais le mot de passe et ne demande pas l'adresse mail.
+- **Synchronisation** : à l'ouverture, après chaque run ou note (3 secondes d'attente), puis toutes les 2 minutes. Jamais pendant une quête. Seules les runs terminées partent. Après une run, laisse le logiciel ouvert quelques secondes ; sinon elle partira à la prochaine ouverture.
+- **Sans Internet** : tout reste sur l'appareil et part plus tard.
+- **Note écrite sur deux appareils en même temps** : les deux textes sont gardés, l'un sous l'autre.
+- **Profil** : calculé sur l'appareil à partir des runs. « Time in quests » additionne la durée de toutes les runs, même abandonnées.
+- **Une seule personne par appareil** : si une autre personne se connecte, le logiciel refuse, pour ne pas mélanger les runs. « Delete account » libère l'appareil.
+- **« Delete account »** efface tout du serveur. Les runs restent sur les appareils.
+
+Le serveur est dans `server/`, sa mise en place dans `docs/serveur.md`. Côté logiciel : `account.rs` et `sync.rs`.
+
 ## Overlay
 
 - C'est une fenêtre Windows posée au-dessus du jeu. Rien n'est ajouté dans le jeu.
@@ -68,7 +82,7 @@ Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les f
 - Logiciel installé : `%APPDATA%\perso.zek-speedrun-companion\logs\`. Une mise à jour ou une désinstallation ne les efface pas, sauf si on coche la case qui le demande.
 - Version d'essai et `read-test` : `logs/` dans le projet, ignoré par Git.
 
-Il y a un fichier par run, plus `notes.json` et `settings.json`.
+Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte : `account.json` (la clé de connexion, chiffrée par Windows) et `sync.json` (ce que le serveur a déjà).
 
 ## Fabriquer une nouvelle version
 
