@@ -437,7 +437,9 @@ button.step-in:hover { background: linear-gradient(transparent, rgba(246, 245, 2
 .step-base b { color: var(--metal); font-size: 30px; line-height: 1; font-weight: 700; }
 .podium.main .first .step-base b { font-size: 56px; }
 .step.open .trophy { opacity: .22; filter: none; }
-.step.open .step-in > .small { margin-top: 8px; }
+.step.open .avatar { opacity: .4; }
+.step.open .avatar::before { background: #4b5562; }
+.step.open .step-name, .step.open .step-time { color: #77818c; }
 .step.open .step-base { opacity: .45; }
 .boards-page .filters { padding: 0 0 20px; }
 .boards-page > .button { margin-top: 28px; }
@@ -477,6 +479,8 @@ dialog p { margin: 12px 0 22px; }
 #intro { position: fixed; inset: 0; z-index: 10; width: 100%; height: 100%; border: 0; background: #070b0f; transition: opacity .35s; }
 #intro.done { opacity: 0; pointer-events: none; }
 
+/* Leaves a one-word monster name whole next to the time. */
+@media (max-width: 1500px) { .portrait:only-child { width: 106px; height: 106px; } }
 @media (max-width: 1240px) {
   body { grid-template-columns: 236px minmax(0, 1fr); }
   .brand { margin-left: 16px; margin-right: 8px; gap: 9px; }

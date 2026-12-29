@@ -85,7 +85,10 @@ function step(place, index, hunters, open) {
   const base = h('span', { class: 'step-base' }, h('b', {}, String(index + 1)));
   if (!place) {
     return h('li', { class: `step ${PLACES[index]} open` },
-      h('div', { class: 'step-in' }, trophy(), h('span', { class: 'small muted' }, 'Open'), base));
+      h('div', { class: 'step-in' }, trophy(),
+        // As tall as a taken step, so that an empty podium keeps its size.
+        h('span', { class: 'avatar small-avatar' }, h('span', { class: 'avatar-cut' }, h('span', { class: 'nobody' }))),
+        h('span', { class: 'step-name' }, 'Open'), h('span', { class: 'step-time' }, DASH), h('span', { class: 'step-dps' }, '\u00a0'), h('span', { class: 'step-how' }), base));
   }
   const hunter = hunters[place.hunter];
   const name = hunter.id ? hunter.name : 'You';
