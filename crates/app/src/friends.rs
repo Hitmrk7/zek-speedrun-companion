@@ -692,7 +692,7 @@ mod tests {
         };
         let arkveld = |end| hunt(558, &[(27, 2)], end);
         // 9999 : numéro inventé pour le test.
-        let hero = |end| hunt(9999, &[(23, 2), (24, 2), (25, 2), (27, 2)], end);
+        let hero = |end| hunt(579, &[(23, 2), (24, 2), (25, 2), (27, 2)], end);
         let gogmazios = |quest_id, players, end| RunRecord {
             players: Some(players),
             dps: Some(74),

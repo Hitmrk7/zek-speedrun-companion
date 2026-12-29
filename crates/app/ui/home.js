@@ -41,7 +41,7 @@ function targets(list, compared, runs, open) {
   const line = (target) => {
     const run = runs.find((other) => other.id === target.id);
     // A run with several monsters is never a target.
-    const names = run ? segmentNames(run.monsters[0]) : [];
+    const names = run ? segmentNames(run.tables[0]) : [];
     return run && h('li', {}, h('button', { type: 'button', class: 'target', onclick: () => open(run.id) },
       icon(run.monsters[0]?.icon, 'target-monster'),
       h('span', { class: 'target-what' }, h('b', {}, monsterNames(run)), h('span', { class: 'small muted' }, what(run)),

@@ -35,34 +35,37 @@ function header(run, best, details, owner) {
     run.stars && `★${run.stars}`,
     run.strength && `Strength ${run.strength}`,
   ].filter(Boolean).join(', ');
+  // Four long monster names do not fit in a title.
+  const wholeQuest = run.tables.find((table) => table.by_monster);
   const order = run.number == null ? 'Not comparable with other runs' : `Run ${run.number} of ${run.attempts}`;
   return h('header', { class: 'hero run-head' },
     h('div', { class: 'run-title' },
       h('div', { class: 'portraits' }, (run.monsters.length ? run.monsters : [{}]).map((monster) => icon(monster.icon, 'portrait'))),
       h('div', {},
-        h('h1', {}, run.monsters.map((monster) => monster.name).join(', ') || 'No target seen'),
-        h('p', { class: 'quest' }, run.quest),
+        h('h1', {}, wholeQuest ? run.quest : run.monsters.map((monster) => monster.name).join(', ') || 'No target seen'),
+        h('p', { class: 'quest' }, wholeQuest ? wholeQuest.names.join(', ') : run.quest),
         kind && h('p', { class: 'muted' }, kind),
         h('p', { class: 'muted' }, `${run.weapon ?? 'Unknown weapon'}, ${playersText(run.players)}`))),
     h('div', { class: 'run-time' },
       h('div', { class: `big ${run.final_ms == null ? 'muted' : color}` }, whole, tenth && h('span', {}, `.${tenth}`)),
       h('div', { class: 'verdict' }, h('b', { class: color }, label), h('span', { class: detailColor || 'muted' }, detail))),
     h('dl', { class: 'facts' },
-      h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
+      // Monsters fought at the same time: their best times do not add up.
+      !wholeQuest && h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
       h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms))),
       run.dps != null && run.damage != null && h('div', {}, h('dt', {}, owner ? 'Average DPS' : 'Your average DPS'), h('dd', {}, run.dps.toLocaleString('en-US')),
         h('dd', { class: 'total' }, `${run.damage.toLocaleString('en-US')} damage`))),
     h('p', { class: 'run-meta' }, [owner && `Run by ${owner}`, order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
-/** `segment_dps`: damage per second from the previous split to this one. Missing from older runs. */
-function splitsTable(monster, theirs) {
-  const { splits: mine, segment_dps: dps } = monster;
-  const segments = segmentNames(monster);
+/** `dps`: damage per second from the previous split to this one, or during the fight with this monster. Missing from older runs. */
+function splitsTable(table, theirs) {
+  const { times: mine, dps } = table;
+  const segments = segmentNames(table);
   const known = dps.some((value) => value != null);
-  return h('table', { class: known ? 'splits with-dps' : 'splits' },
-    h('thead', {}, h('tr', {}, ['HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS'].filter(Boolean).map((label) => h('th', { scope: 'col' }, label)))),
-    h('tbody', {}, monster.split_names.map((label, index) => {
+  return h('table', { class: ['splits', known && 'with-dps', table.by_monster && 'by-monster'].filter(Boolean).join(' ') },
+    h('thead', {}, h('tr', {}, [table.by_monster ? 'Monster' : 'HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS'].filter(Boolean).map((label) => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, table.names.map((label, index) => {
       const gap = subtract(mine[index], theirs?.[index]);
       return h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'muted' }, time(theirs?.[index])),
         h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[index])),
@@ -70,10 +73,11 @@ function splitsTable(monster, theirs) {
     })));
 }
 
-function segmentBars(monster, theirs) {
-  const names = segmentNames(monster);
-  const lengths = (splits) => splits.map((end, index) => subtract(end, index === 0 ? 0 : splits[index - 1]));
-  const [a, b] = [lengths(monster.splits), lengths(theirs)];
+function segmentBars(table, theirs) {
+  const names = segmentNames(table);
+  // One fight per monster: the times are lengths already.
+  const lengths = (splits) => table.by_monster ? splits : splits.map((end, index) => subtract(end, index === 0 ? 0 : splits[index - 1]));
+  const [a, b] = [lengths(table.times), lengths(theirs)];
   const gaps = a.map((value, index) => subtract(value, b[index]));
   // Same scale for all the bars: 16 seconds, or more if a gap is bigger.
   const scale = Math.max(16000, ...gaps.map((gap) => Math.abs(gap ?? 0)));
@@ -186,17 +190,17 @@ export function runPage(details, { load, saveNote, owner }) {
   function draw() {
     const known = otherDetails?.equipment.length > 0;
     const active = showChanges && known;
-    splits.replaceChildren(...run.monsters.flatMap((monster, index) => {
+    splits.replaceChildren(...run.tables.flatMap((table, index) => {
       const theirs = compared?.splits[index];
       return [
-        run.monsters.length > 1 && h('h3', {}, monster.name),
-        splitsTable(monster, theirs),
+        table.title && h('h3', {}, table.title),
+        splitsTable(table, theirs),
       ].filter(Boolean);
     }));
     segmentsBlock.hidden = !compared;
-    segments.replaceChildren(...run.monsters.flatMap((monster, index) => {
+    segments.replaceChildren(...run.tables.flatMap((table, index) => {
       const theirs = compared?.splits[index];
-      return theirs ? [run.monsters.length > 1 && h('h3', {}, monster.name), segmentBars(monster, theirs)].filter(Boolean) : [];
+      return theirs ? [table.title && h('h3', {}, table.title), segmentBars(table, theirs)].filter(Boolean) : [];
     }));
     tip.hidden = true;
     equipment.replaceChildren(...details.equipment.map((piece) => pieceRow(piece, active ? otherDetails.equipment : null, tip)));

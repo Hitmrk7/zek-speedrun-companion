@@ -16,9 +16,10 @@ export function diff(ms) {
   return sign + time(Math.abs(ms));
 }
 
-/** '100 to 75%', '75 to 50%'… The splits are not the same for every monster. */
-export function segmentNames(monster) {
-  const bounds = ['100', ...monster.split_names.slice(0, -1).map((name) => name.replace('%', '')), '0'];
+/** '100 to 75%', '75 to 50%'… or one per monster. The splits are not the same for every hunt. */
+export function segmentNames(table) {
+  if (table.by_monster) return table.names;
+  const bounds = ['100', ...table.names.slice(0, -1).map((name) => name.replace('%', '')), '0'];
   return bounds.slice(1).map((end, index) => `${bounds[index]} to ${end}%`);
 }
 

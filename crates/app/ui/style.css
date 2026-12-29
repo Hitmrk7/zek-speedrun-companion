@@ -162,8 +162,8 @@ select:hover { background: var(--raise-more); }
 .splits.with-dps :is(th, td) { width: 22%; white-space: nowrap; }
 .splits.with-dps th:first-child { width: 12%; }
 .splits thead th { padding: 4px 0; border: 0; font-size: 15px; font-weight: 500 !important; color: var(--muted); }
-.splits tbody tr:last-child > * { font-size: 26px; font-weight: 700; }
-.splits tbody tr:last-child > td.muted { font-weight: 500; }
+.splits:not(.by-monster) tbody tr:last-child > * { font-size: 26px; font-weight: 700; }
+.splits:not(.by-monster) tbody tr:last-child > td.muted { font-weight: 500; }
 .segment { display: grid; grid-template-columns: 104px 1fr 72px; gap: 12px; align-items: center; margin-bottom: 9px; color: #d5dae1; }
 .segment .ahead { color: var(--ahead); } .segment .behind { color: var(--behind); }
 .bar { position: relative; height: 14px; background: var(--raise); }

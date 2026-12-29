@@ -2,8 +2,8 @@
 
 use game_data::Database;
 use game_reader::{
-    EquipSlot, Equipment, EquippedItem, MonsterRecord, MonsterStatus, Phases, RunRecord, RunResult,
-    SavedRun, SplitTimes, Weapon,
+    EquipSlot, Equipment, EquippedItem, FirstHit, MonsterRecord, MonsterStatus, Phases, RunRecord,
+    RunResult, SavedRun, SplitTimes, Weapon,
 };
 
 use crate::overlay::{Color, overlay_view};
@@ -30,6 +30,7 @@ fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
         splits: splits(times),
         damage_at_splits: None,
         phases: None,
+        first_hit: None,
     }
 }
 
@@ -303,9 +304,9 @@ fn gogmazios_is_shown_and_compared_by_phase() {
     let page = details(&database, &runs, 0, String::new());
     let monster = &page.run.monsters[0];
     assert_eq!(monster.name, "Gogmazios");
-    assert_eq!(monster.split_names, ["87%", "46.5%", "End"]);
+    assert_eq!(page.run.tables[0].names, ["87%", "46.5%", "End"]);
     assert_eq!(
-        monster.splits,
+        page.run.tables[0].times,
         [300_000, 500_000, 1_000_000].map(Some).to_vec()
     );
     // 280 + 200 + 500 secondes.
@@ -314,7 +315,11 @@ fn gogmazios_is_shown_and_compared_by_phase() {
     let mut now = hunt([290_000, 0], 0);
     now.result = RunResult::Interrupted;
     let view = overlay_view(&database, &runs, &now, 400_000, false);
-    let rows: Vec<_> = view.rows.iter().map(|row| (row.name, row.pb)).collect();
+    let rows: Vec<_> = view
+        .rows
+        .iter()
+        .map(|row| (row.name.as_str(), row.pb))
+        .collect();
     assert_eq!(
         rows,
         [
@@ -348,4 +353,70 @@ fn with_two_monsters_the_overlay_follows_the_one_still_alive() {
     assert_eq!(view.status, "Gypceros");
     assert_eq!(view.rows[0].pb, Some(50_000));
     assert_eq!((view.diff, view.color), (Some(-1_000), Color::Ahead));
+}
+
+#[test]
+fn proof_of_a_hero_has_one_independent_time_per_monster() {
+    let database = Database::load().unwrap();
+    // Début et mort de chaque monstre. Zéro : pas encore.
+    let hunt = |fights: &[(i32, u32, u32)]| RunRecord {
+        quest_id: 579,
+        quest_level: Some(10),
+        monsters: fights
+            .iter()
+            .map(|&(id, from, end)| MonsterRecord {
+                first_hit: Some(FirstHit {
+                    time: Some(from),
+                    damage: None,
+                }),
+                ..monster(id, [0, 0, 0, end])
+            })
+            .collect(),
+        ..run([0, 0, 0, 900_000])
+    };
+    let runs = save([hunt(&[
+        (23, 10_000, 210_000),
+        (24, 50_000, 350_000),
+        (25, 400_000, 600_000),
+        (27, 500_000, 900_000),
+    ])]);
+    let page = details(&database, &runs, 0, String::new());
+    assert_eq!(page.run.quest, "Proof of a Hero");
+    let [table] = page.run.tables.as_slice() else {
+        panic!("un seul tableau attendu")
+    };
+    assert_eq!(table.names, ["Rey Dau", "Uth Duna", "Nu Udra", "Arkveld"]);
+    assert_eq!(
+        table.times,
+        [200_000, 300_000, 200_000, 400_000].map(Some).to_vec()
+    );
+    assert_eq!(page.best_possible_ms, None);
+
+    // Uth Duna tué en premier, Rey Dau encore là.
+    let now = RunRecord {
+        result: RunResult::Interrupted,
+        final_ms: None,
+        kill_ms: None,
+        official_ms: None,
+        ..hunt(&[(23, 15_000, 0), (24, 20_000, 300_000)])
+    };
+    let view = overlay_view(&database, &runs, &now, 320_000, false);
+    let rows: Vec<_> = view
+        .rows
+        .iter()
+        .map(|row| (row.time, row.pb, row.diff, row.current))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (None, Some(200_000), None, true),
+            (Some(280_000), Some(300_000), Some(-20_000), false),
+            (None, Some(200_000), None, false),
+            (None, Some(400_000), None, false),
+        ]
+    );
+    assert_eq!(
+        (view.timer_ms, view.diff, view.color),
+        (320_000, None, Color::White)
+    );
 }

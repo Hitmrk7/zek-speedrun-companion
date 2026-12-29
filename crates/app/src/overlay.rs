@@ -4,7 +4,7 @@ use game_data::Database;
 use game_reader::{RunRecord, RunResult, SavedRun, best_run};
 use serde::Serialize;
 
-use crate::view::{aligned_splits, monster_name};
+use crate::view::{aligned_splits, fight_times, hero_names, monster_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,7 +18,7 @@ pub enum Color {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Row {
-    pub name: &'static str,
+    pub name: String,
     pub pb: Option<u32>,
     pub time: Option<u32>,
     pub diff: Option<i32>,
@@ -31,6 +31,8 @@ pub struct Row {
 pub struct OverlayView {
     pub title: String,
     pub status: String,
+    /// Une ligne par monstre, avec la durée de son combat, au lieu des PV d'un seul.
+    pub by_monster: bool,
     pub rows: Vec<Row>,
     pub timer_ms: u32,
     pub diff: Option<i32>,
@@ -65,20 +67,31 @@ pub fn overlay_view(
                 .is_none_or(|old| time < old)
         });
 
+    let by_monster = run.is_by_monster();
     // Plusieurs monstres : on montre le premier encore vivant, sinon le dernier.
     let shown = run
         .monsters
         .iter()
         .position(|monster| monster.splits.end.is_none())
-        .or(run.monsters.len().checked_sub(1));
-    // Avant d'avoir vu un monstre, les paliers habituels.
-    let names = shown.map_or(&["75%", "50%", "25%", "End"][..], |index| {
-        run.monsters[index].split_names()
-    });
+        .or(run.monsters.len().checked_sub(1))
+        .filter(|_| !by_monster);
+    let names = if by_monster {
+        hero_names(database)
+    } else {
+        // Avant d'avoir vu un monstre, les paliers habituels.
+        let names = shown.map_or(&["75%", "50%", "25%", "End"][..], |index| {
+            run.monsters[index].split_names()
+        });
+        names.iter().map(|&name| name.to_owned()).collect()
+    };
     let nothing = || vec![None; names.len()];
-    let mine = shown.map_or_else(nothing, |index| run.monsters[index].times());
+    let mine = match shown {
+        Some(index) => run.monsters[index].times(),
+        None if by_monster => fight_times(run),
+        None => nothing(),
+    };
     let theirs = best
-        .zip(shown)
+        .zip(shown.or(by_monster.then_some(0)))
         .and_then(|(best, index)| aligned_splits(run, best).into_iter().nth(index).flatten())
         .unwrap_or_else(nothing);
 
@@ -94,16 +107,26 @@ pub fn overlay_view(
                 .zip(theirs[index])
                 .map(|(time, pb)| difference(time, pb));
             Row {
-                name: names[index],
+                name: names[index].clone(),
                 pb: theirs[index],
                 time: mine[index],
                 diff,
                 color: match diff {
-                    Some(_) if is_pb && index + 1 == names.len() && is_last_monster => Color::Pb,
+                    Some(_)
+                        if is_pb && !by_monster && index + 1 == names.len() && is_last_monster =>
+                    {
+                        Color::Pb
+                    }
                     Some(diff) => sign_color(diff),
                     None => Color::White,
                 },
-                current: !finished && index == next,
+                current: !finished
+                    && if by_monster {
+                        // Tous ceux qui sont là : ils peuvent être plusieurs.
+                        run.hero_monsters()[index].is_some_and(|it| it.splits.end.is_none())
+                    } else {
+                        index == next
+                    },
             }
         })
         .collect();
@@ -111,10 +134,16 @@ pub fn overlay_view(
     // L'écart affiché est celui du dernier palier, sauf si le PB aurait déjà franchi le suivant
     // et que le retard dépasse cet écart : on est alors en train de perdre du temps.
     let timer_ms = run.kill_ms.or(run.official_ms).unwrap_or(elapsed_ms);
+    // Des combats indépendants ne disent pas où en est la quête : seul le temps final compte.
     let last_diff = rows.iter().rev().find_map(|row| row.diff);
-    let live_diff = (!finished && next < names.len())
-        .then(|| theirs[next])
-        .flatten()
+    let last_diff = last_diff.filter(|_| !by_monster);
+    let next_pb = if by_monster {
+        best.and_then(|best| best.final_ms)
+    } else {
+        theirs.get(next).copied().flatten()
+    };
+    let live_diff = next_pb
+        .filter(|_| !finished)
         .map(|pb| difference(timer_ms, pb))
         .filter(|live| *live > 0 && last_diff.is_none_or(|last| *live > last));
     let final_diff = run
@@ -154,6 +183,7 @@ pub fn overlay_view(
             Some(diff) => sign_color(diff),
             None => Color::White,
         },
+        by_monster,
         rows,
         timer_ms,
         diff,

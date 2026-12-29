@@ -46,7 +46,7 @@ function draw() {
     !compact && h('div', { class: 'head' }, h('img', { src: 'logo.svg', alt: '' }),
       h('span', {}, shown.title), h('span', {}, shown.status)),
     !compact && h('div', { class: 'rows' },
-      h('div', { class: 'row labels' }, ['HP', 'PB', 'Diff', 'Time'].map((label) => h('span', {}, label))),
+      h('div', { class: 'row labels' }, [shown.by_monster ? 'Monster' : 'HP', 'PB', 'Diff', 'Time'].map((label) => h('span', {}, label))),
       shown.rows.map(row)),
     timer);
   next.dataset.key = key;

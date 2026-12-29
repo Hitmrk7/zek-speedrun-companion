@@ -27,6 +27,7 @@ Le logiciel s'installe avec `Hunting-Companion-…-setup.exe` et s'ouvre depuis 
 - **Segment DPS** : dégâts par seconde depuis le palier d'avant, donc 100 à 75 % sur la première ligne, comptés depuis le premier coup. Un tiret si le segment dure moins d'une seconde ou si les dégâts n'ont pas pu être lus autour du palier. Avec plusieurs monstres, tous les dégâts du moment comptent, pas seulement ceux sur ce monstre.
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
 - **Gogmazios** : trois segments, un par phase, au lieu de 75, 50 et 25 %. Phase 2 à 87 % (356 700 PV), phase 3 à 46,5 % (190 650 PV). Les PV sont les mêmes seul ou à quatre. Pour les runs d'avant ce changement, les temps sont retrouvés dans les PV du journal ; le DPS d'un segment reste vide si les dégâts n'ont pas été lus à ce moment.
+- **Proof of a Hero** : un segment par monstre, du premier coup qu'il reçoit à sa mort. Les segments sont indépendants, car deux ou trois monstres peuvent être là en même temps. Chacun se compare au même monstre dans le PB, quel que soit l'ordre des morts. Leur somme n'est donc pas le temps de la quête, et il n'y a pas de « Best possible time ». Un tiret si le monstre était déjà blessé quand le logiciel l'a vu (quête rejointe en cours). « Segment DPS » compte tous les dégâts du joueur pendant ce combat, même ceux faits à un autre monstre.
 - **Best possible time** : somme du meilleur temps de chaque segment, toutes runs comparables confondues. Ce n'est pas la colonne PB, qui vient toujours d'une seule run.
 
 ## Nom et logo
@@ -72,6 +73,7 @@ Côté logiciel : `friends.rs`, `ui/friends.js` et `ui/leaderboard.js`.
 - « Options » contient une case par élément : chrono, barre de vie et DPS meter. Chacun a sa taille et sa position. Décoché, il ne s'affiche jamais. Le mode compact du chrono est au même endroit.
 - En vert ou rouge : l'écart au dernier palier. Si le PB aurait déjà franchi le palier suivant, le retard s'affiche sans attendre.
 - Plusieurs monstres : les paliers sont ceux du premier encore vivant.
+- « Proof of a Hero » : une ligne par monstre, et tous ceux qui sont présents sont en rouge. L'écart de chaque monstre est sur sa ligne ; le grand chrono se compare seulement au temps final du PB.
 - Si le jeu est en plein écran exclusif, Windows peut le cacher : il faut alors le mode fenêtré sans bordure.
 
 ## Barre de vie des monstres
@@ -125,11 +127,11 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 **Clé de signature :** `zek-speedrun-companion.key`, dans le dossier `.tauri` de l'utilisateur Windows. Elle ne doit jamais être publiée. Si elle est perdue, les logiciels déjà installés ne pourront plus se mettre à jour : il faut en garder une copie.
 
-La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, ou `gogmazios` pour un monstre à phases). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
+La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, `gogmazios` pour un monstre à phases, ou `hero` pour quatre monstres dont deux à la fois). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
-## État au 29 décembre 2026 (1.0.0)
+## État au 29 décembre 2026 (1.0.1)
 
-- **Vérifié avec de vraies chasses** : 8 runs enregistrées, seul et à quatre, réussies, échouées, abandonnées et interrompues, toutes avec un seul monstre. Pour Gogmazios, les temps par phase et la fin manquante ont été retrouvés dans ces journaux.
+- **Vérifié avec de vraies chasses** : 9 runs enregistrées, seul et à quatre, réussies, échouées, abandonnées et interrompues, dont un échec sur « Proof of a Hero » où deux monstres étaient présents ensemble. Pour Gogmazios, les temps par phase et la fin manquante ont été retrouvés dans ces journaux.
 - **Testé avec une fausse chasse** : liste, filtres, tri, fiche, comparaison, note, overlay dans ses quatre couleurs, mode compact, déplacement, réouverture. L'overlay laisse passer la souris et ne prend pas le clavier.
 - **Barre de vie** : comparée à un aperçu dessiné par le vrai HunterPie avec le même thème, et testée avec une fausse chasse, avec et sans les parties. **Pas encore testée en jeu** : endurance, rage, capture, taille, altérations, parties et ciblage sont lus comme HunterPie, mais n'ont pas été comparés à lui.
-- **Pas encore vérifié en jeu** : l'overlay au-dessus du jeu, dont les phases de Gogmazios en direct ; une quête à plusieurs monstres, dont « Proof of a Hero » et sa place sur le podium ; le DPS par segment, à comparer au DPS meter.
+- **Pas encore vérifié en jeu** : l'overlay au-dessus du jeu, dont les phases de Gogmazios en direct ; « Proof of a Hero » avec un segment par monstre, réussie, et sa place sur le podium ; le DPS par segment, à comparer au DPS meter.

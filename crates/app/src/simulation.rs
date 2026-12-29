@@ -1,7 +1,8 @@
 //! Fausse chasse pour vérifier l'overlay sans le jeu. Seulement dans la version d'essai,
 //! avec `ZEK_SIMULATE=1` et un dossier `ZEK_LOGS` à part. `ZEK_SIMULATE=repeat` enchaîne des
 //! chasses courtes, avec assez d'attente pour que l'overlay se cache entre deux.
-//! `ZEK_SIMULATE=gogmazios` montre un monstre à phases.
+//! `ZEK_SIMULATE=gogmazios` montre un monstre à phases, et `hero` quatre monstres, parfois deux à
+//! la fois.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,9 +21,12 @@ pub fn run(mut recorder: Recorder) {
     let mut tracker = RunTracker::new("simulation".to_owned());
     let repeat = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "repeat");
     let gogmazios = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "gogmazios");
+    let hero = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "hero");
     // Quête, monstre et PV.
     let (quest_id, id, max) = if gogmazios {
         (584, 12, 410_000.0)
+    } else if hero {
+        (579, 23, 98_550.0)
     } else {
         (93, 26, 7_389.2)
     };
@@ -54,34 +58,38 @@ pub fn run(mut recorder: Recorder) {
                 strength: None,
                 raw_codes: None,
             },
-            targets: vec![1],
-            monsters: vec![
-                Monster {
-                    address: 1,
-                    id,
-                    role_id: 0,
-                    legendary_id: 0,
-                    target_key: Some(1),
-                    health: Some(Health { current, max }),
-                    status: Some(if progress < 1.0 {
-                        MonsterStatus::Alive
-                    } else {
-                        MonsterStatus::Dead
-                    }),
-                },
-                Monster {
-                    address: 2,
-                    id: 5,
-                    role_id: 0,
-                    legendary_id: 1,
-                    target_key: Some(2),
-                    health: Some(Health {
-                        current: 9_500.0,
-                        max: 10_000.0,
-                    }),
-                    status: Some(MonsterStatus::Alive),
-                },
-            ],
+            targets: vec![1, 23, 24, 25, 27],
+            monsters: if hero {
+                heroes(progress)
+            } else {
+                vec![
+                    Monster {
+                        address: 1,
+                        id,
+                        role_id: 0,
+                        legendary_id: 0,
+                        target_key: Some(1),
+                        health: Some(Health { current, max }),
+                        status: Some(if progress < 1.0 {
+                            MonsterStatus::Alive
+                        } else {
+                            MonsterStatus::Dead
+                        }),
+                    },
+                    Monster {
+                        address: 2,
+                        id: 5,
+                        role_id: 0,
+                        legendary_id: 1,
+                        target_key: Some(2),
+                        health: Some(Health {
+                            current: 9_500.0,
+                            max: 10_000.0,
+                        }),
+                        status: Some(MonsterStatus::Alive),
+                    },
+                ]
+            },
             weapon: Some(Weapon::DualBlades),
             players: Some(1),
             equipment: None,
@@ -100,6 +108,39 @@ pub fn run(mut recorder: Recorder) {
         recorder.draw_meter(&seen, || Ok(party(progress)));
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Arrivée et mort de chaque monstre. Deux fois deux à la fois, et un trou entre deux.
+fn heroes(progress: f32) -> Vec<Monster> {
+    let fights = [
+        (23, 0.0, 0.3),
+        (24, 0.05, 0.4),
+        (25, 0.45, 0.75),
+        (27, 0.6, 1.0),
+    ];
+    let present = fights.into_iter().filter(|(_, from, _)| progress >= *from);
+    present
+        .map(|(id, from, to)| {
+            // Le premier coup arrive un peu après le monstre.
+            let done = ((progress - from - 0.03) / (to - from - 0.03)).clamp(0.0, 1.0);
+            Monster {
+                address: id as u64,
+                id,
+                role_id: 0,
+                legendary_id: 2,
+                target_key: Some(id),
+                health: Some(Health {
+                    current: 100_000.0 * (1.0 - done),
+                    max: 100_000.0,
+                }),
+                status: Some(if done < 1.0 {
+                    MonsterStatus::Alive
+                } else {
+                    MonsterStatus::Dead
+                }),
+            }
+        })
+        .collect()
 }
 
 /// Le joueur tape de plus en plus fort : chaque segment a un DPS différent.

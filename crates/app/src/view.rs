@@ -2,7 +2,8 @@
 
 use game_data::{Database, SkillGrant, SkillKind, weapon_kind};
 use game_reader::{
-    EquipSlot, EquippedItem, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon, best_run,
+    EquipSlot, EquippedItem, HERO_MONSTERS, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon,
+    best_run,
 };
 use serde::Serialize;
 
@@ -13,11 +14,21 @@ pub struct MonsterView {
     pub icon: String,
     pub max_health: Option<f32>,
     pub captured: bool,
-    /// Noms et temps des paliers. Leur nombre dépend du monstre.
-    pub split_names: &'static [&'static str],
-    pub splits: Vec<Option<u32>>,
+}
+
+/// Un tableau de paliers : un par monstre, ou un seul pour toute la quête si chaque monstre est
+/// un segment.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SplitTable {
+    /// Seulement s'il y a plusieurs tableaux.
+    pub title: Option<String>,
+    pub by_monster: bool,
+    /// Noms et temps des paliers. Leur nombre dépend du monstre. Avec `by_monster`, chaque temps
+    /// est une durée, indépendante des autres.
+    pub names: Vec<String>,
+    pub times: Vec<Option<u32>>,
     /// Dégâts par seconde de l'auteur de la run, pour chaque segment.
-    pub segment_dps: Vec<Option<u32>>,
+    pub dps: Vec<Option<u32>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -42,6 +53,7 @@ pub struct RunRow {
     pub stars: Option<u8>,
     pub strength: Option<u8>,
     pub monsters: Vec<MonsterView>,
+    pub tables: Vec<SplitTable>,
     pub weapon: Option<&'static str>,
     pub weapon_icon: Option<String>,
     pub players: Option<u8>,
@@ -67,7 +79,7 @@ pub struct Comparison {
     pub result: RunResult,
     pub pb: PbStatus,
     pub final_ms: Option<u32>,
-    /// Paliers dans le même ordre que les monstres de la run affichée.
+    /// Paliers dans le même ordre que les tableaux de la run affichée.
     pub splits: Vec<Option<Vec<Option<u32>>>>,
 }
 
@@ -135,6 +147,38 @@ pub fn weapon_icon(weapon: Weapon) -> String {
 pub fn monster_name(database: &Database, monster: &MonsterRecord) -> String {
     let name = database.monster(monster.id, monster.role_id, monster.legendary_id);
     or_number(name, monster.id)
+}
+
+/// Un nom par monstre, sans « Arch-tempered » : la place manque dans l'overlay.
+pub fn hero_names(database: &Database) -> Vec<String> {
+    let name = |id| or_number(database.monster(id, 0, 0), id);
+    HERO_MONSTERS.map(name).to_vec()
+}
+
+/// Durée du combat contre chaque monstre, dans l'ordre de `hero_names`.
+pub fn fight_times(run: &RunRecord) -> Vec<Option<u32>> {
+    run.hero_monsters().map(|it| it?.fight_ms()).to_vec()
+}
+
+fn tables(database: &Database, run: &RunRecord) -> Vec<SplitTable> {
+    if run.is_by_monster() {
+        return vec![SplitTable {
+            title: None,
+            by_monster: true,
+            names: hero_names(database),
+            times: fight_times(run),
+            dps: run.hero_monsters().map(|it| run.fight_dps(it?)).to_vec(),
+        }];
+    }
+    let several = run.monsters.len() > 1;
+    let table = |monster: &MonsterRecord| SplitTable {
+        title: several.then(|| monster_name(database, monster)),
+        by_monster: false,
+        names: monster.split_names().iter().map(|&it| it.into()).collect(),
+        times: monster.times(),
+        dps: run.segment_dps(monster),
+    };
+    run.monsters.iter().map(table).collect()
 }
 
 pub fn pb_status(runs: &[SavedRun], index: usize) -> PbStatus {
@@ -211,11 +255,9 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
                 icon: format!("monster-{}", monster.id),
                 max_health: monster.max_health,
                 captured: monster.outcome == Some(game_reader::MonsterStatus::Captured),
-                split_names: monster.split_names(),
-                splits: monster.times(),
-                segment_dps: run.segment_dps(monster),
             })
             .collect(),
+        tables: tables(database, run),
         weapon: run.weapon.map(|weapon| weapon.name()),
         weapon_icon: run.weapon.map(weapon_icon),
         players: run.players,
@@ -232,9 +274,12 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
     }
 }
 
-/// Les paliers de `other`, dans l'ordre des monstres de `run`. Deux monstres identiques sont
+/// Les paliers de `other`, dans l'ordre des tableaux de `run`. Deux monstres identiques sont
 /// associés dans leur ordre d'apparition.
 pub fn aligned_splits(run: &RunRecord, other: &RunRecord) -> Vec<Option<Vec<Option<u32>>>> {
+    if run.is_by_monster() {
+        return vec![Some(fight_times(other))];
+    }
     let identity = |monster: &MonsterRecord| (monster.id, monster.role_id, monster.legendary_id);
     let mut left: Vec<_> = other.monsters.iter().collect();
     run.monsters
