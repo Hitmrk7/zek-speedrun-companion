@@ -10,6 +10,10 @@ const MAX_BODY = 500_000;
 /** Par compte, pour qu'une seule personne ne remplisse pas les 500 Mo gratuits. */
 const MAX_ACCOUNT = 30_000_000;
 const RUN_ID = /^[\w-]{1,100}$/;
+/** Amis et demandes envoyées, par compte. */
+const MAX_FRIENDS = 100;
+/** 32 signes, sans 0, 1, I ni O, faciles à confondre. */
+const CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 class Refused extends Error {
   constructor(status, message) {
@@ -59,7 +63,8 @@ const PRIVACY = `<p>Your account keeps only what is needed to find your runs on 
 <ul><li>your Discord ID, name and picture. Not your email address, and never your password;</li>
 <li>your own runs and the notes you write;</li>
 <li>the name you give to each device, and when it last synced.</li></ul>
-<p>Nothing about the other hunters is sent, except how many players there were. Your runs are not visible to other users.</p>
+<p>Nothing about the other hunters is sent, except how many players there were.</p>
+<p>Only the friends you accepted can see your name, your picture and your runs, with their times, damage and equipment. They never see your notes or your devices. When you remove a friend, neither of you can see the other any more.</p>
 <p>To erase everything from the server, open your account in the app and choose “Delete account”.</p>`;
 
 async function readJson(request) {
@@ -153,10 +158,11 @@ async function token(request, env) {
 async function profile(env, id) {
   const user = await env.DB.prepare('SELECT id, discord_id, name, avatar, created_at FROM users WHERE id = ?').bind(id).first();
   if (!user) throw new Refused(401, 'This account no longer exists.');
-  const { discord_id: discordId, avatar, ...rest } = user;
-  const picture = avatar && /^\w+$/.test(avatar) ? `https://cdn.discordapp.com/avatars/${discordId}/${avatar}.png?size=128` : null;
-  return { ...rest, discord_id: discordId, avatar: picture };
+  return { ...user, avatar: picture(user) };
 }
+
+const picture = ({ discord_id: discordId, avatar }) => (avatar && /^\w+$/.test(avatar)
+  ? `https://cdn.discordapp.com/avatars/${discordId}/${avatar}.png?size=128` : null);
 
 async function session(request, env) {
   const value = request.headers.get('Authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];
@@ -222,8 +228,78 @@ async function saveNote(request, env, run, { user_id: user }) {
   return json({ seq: results[0].seq });
 }
 
+/** Le code de cette personne, créé la première fois. */
+async function friendCode(env, user) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const found = await env.DB.prepare('SELECT code FROM friend_codes WHERE user_id = ?').bind(user).first();
+    if (found) return found.code;
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => CODE_LETTERS[byte % 32]).join('');
+    // Rien n'est écrit si le code est déjà pris, ou si un autre appareil vient d'en créer un.
+    await env.DB.prepare('INSERT INTO friend_codes (user_id, code) VALUES (?, ?) ON CONFLICT DO NOTHING').bind(user, code).run();
+  }
+  throw new Error('No free friend code');
+}
+
+/** `seq` : numéro de la dernière run de chaque ami, pour ne demander que ce qui est nouveau. */
+async function friends(env, { user_id: user }) {
+  const { results } = await env.DB.prepare(`SELECT users.id, discord_id, name, avatar, accepted, friends.user_id = ?1 AS mine,
+      (SELECT COALESCE(MAX(runs.seq), 0) FROM runs WHERE runs.user_id = users.id AND accepted) AS seq
+    FROM friends JOIN users ON users.id = CASE friends.user_id WHEN ?1 THEN friends.friend_id ELSE friends.user_id END
+    WHERE friends.user_id = ?1 OR friends.friend_id = ?1 ORDER BY friends.created_at`).bind(user).all();
+  const person = (row) => ({ id: row.id, name: row.name, avatar: picture(row) });
+  return json({
+    code: await friendCode(env, user),
+    friends: results.filter((row) => row.accepted).map((row) => ({ ...person(row), seq: row.seq })),
+    received: results.filter((row) => !row.accepted && !row.mine).map(person),
+    sent: results.filter((row) => !row.accepted && row.mine).map(person),
+  });
+}
+
+/** Demande à quelqu'un, avec son code. S'il avait déjà demandé, les deux sont d'accord. */
+async function askFriend(request, env, { user_id: user }) {
+  const code = text((await readJson(request)).code, 40).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const friend = await env.DB.prepare('SELECT users.id, name FROM friend_codes JOIN users ON users.id = user_id WHERE code = ?').bind(code).first();
+  if (!friend) throw new Refused(404, 'Nobody has this code. Check it with your friend.');
+  if (friend.id === user) throw new Refused(400, 'This is your own code. Give it to a friend.');
+  const { size } = await env.DB.prepare('SELECT COUNT(*) AS size FROM friends WHERE user_id = ?1 OR (friend_id = ?1 AND accepted)').bind(user).first();
+  if (size >= MAX_FRIENDS) throw new Refused(400, `You can have ${MAX_FRIENDS} friends at most.`);
+  // Ensemble : deux demandes croisées au même moment ne laissent jamais deux lignes.
+  await env.DB.batch([
+    env.DB.prepare('UPDATE friends SET accepted = 1 WHERE user_id = ?2 AND friend_id = ?1').bind(user, friend.id),
+    env.DB.prepare(`INSERT INTO friends (user_id, friend_id, created_at) SELECT ?1, ?2, ?3
+      WHERE NOT EXISTS (SELECT 1 FROM friends WHERE user_id = ?2 AND friend_id = ?1) ON CONFLICT DO NOTHING`).bind(user, friend.id, Date.now()),
+  ]);
+  return json({ name: friend.name, accepted: await areFriends(env, user, friend.id) });
+}
+
+const areFriends = async (env, user, friend) => Boolean(await env.DB.prepare(`SELECT 1 FROM friends
+  WHERE accepted AND ((user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1))`).bind(user, friend).first());
+
+async function acceptFriend(env, { user_id: user }, friend) {
+  await env.DB.prepare('UPDATE friends SET accepted = 1 WHERE user_id = ?2 AND friend_id = ?1').bind(user, friend).run();
+  if (!await areFriends(env, user, friend)) throw new Refused(404, 'This request was cancelled.');
+  return json({});
+}
+
+/** Retire un ami, refuse une demande ou annule la sienne. */
+async function removeFriend(env, { user_id: user }, friend) {
+  await env.DB.prepare('DELETE FROM friends WHERE (user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1)').bind(user, friend).run();
+  return json({});
+}
+
+/** Les runs d'un ami, par petites pages. Ni ses notes, ni le nom de ses appareils. */
+async function friendRuns(url, env, { user_id: user }, friend) {
+  const since = Number(url.searchParams.get('since') ?? 0);
+  if (!Number.isSafeInteger(since) || since < 0) throw new Refused(400, 'Invalid request.');
+  if (!await areFriends(env, user, friend)) throw new Refused(403, 'You are not friends any more.');
+  const { results } = await env.DB.prepare('SELECT seq, id, data FROM runs WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?').bind(friend, since, PAGE + 1).all();
+  const runs = results.slice(0, PAGE);
+  return json({ seq: runs.at(-1)?.seq ?? since, more: results.length > PAGE, runs: runs.map(({ id, data }) => ({ id, data })) });
+}
+
 async function deleteAccount(env, { user_id: user }) {
-  await env.DB.batch([...['runs', 'notes', 'sessions'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user)),
+  await env.DB.batch([...['runs', 'notes', 'sessions', 'friend_codes'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user)),
+    env.DB.prepare('DELETE FROM friends WHERE user_id = ?1 OR friend_id = ?1').bind(user),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user)]);
   return json({});
 }
@@ -252,9 +328,14 @@ async function route(request, env) {
     case 'POST /logout': return signOut(env, user, user.device_id);
     case 'DELETE /devices/:id': return signOut(env, user, second);
     case 'GET /changes': return changes(url, env, user);
+    case 'GET /friends': return friends(env, user);
+    case 'POST /friends': return askFriend(request, env, user);
     default:
   }
   if (second != null && !RUN_ID.test(second)) throw new Refused(400, 'Invalid request.');
+  if (action === 'GET /friends/:id') return friendRuns(url, env, user, second);
+  if (action === 'PUT /friends/:id') return acceptFriend(env, user, second);
+  if (action === 'DELETE /friends/:id') return removeFriend(env, user, second);
   if (action === 'PUT /runs/:id') return addRun(request, env, second, user);
   if (action === 'PUT /notes/:id') return saveNote(request, env, second, user);
   throw new Refused(404, 'Not found.');

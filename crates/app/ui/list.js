@@ -15,7 +15,7 @@ const RESULTS = {
 
 export const monsterNames = (run) => run.monsters.map((monster) => monster.name).join(', ') || 'No target seen';
 const questKey = (run) => (run.quest_kind === 'Investigation' ? 'Investigation' : run.quest);
-const questInfo = (run) => [
+export const questInfo = (run) => [
   run.quest_kind === 'Investigation' ? null : run.quest_kind,
   run.stars ? `★${run.stars}` : null,
   run.strength ? `Strength ${run.strength}` : null,

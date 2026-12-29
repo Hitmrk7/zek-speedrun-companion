@@ -5,18 +5,20 @@ use std::time::{Duration, Instant};
 use crate::crypto::HealthKeys;
 use crate::{
     AddressMap, Equipment, GameProcess, Monster, MonsterDetails, Observation, Party, PartyReader,
-    QuestState, ReadError, read_details, read_equipment, read_monsters, read_player_count,
-    read_quest, read_quest_targets, read_target, read_weapon,
+    QuestState, ReadError, read_details, read_equipment, read_monsters, read_own_damage,
+    read_player_count, read_quest, read_quest_targets, read_target, read_weapon,
 };
 
 /// L'équipement change rarement : inutile de le relire à chaque fois.
 const EQUIPMENT_EVERY: Duration = Duration::from_secs(1);
+const DAMAGE_EVERY: Duration = Duration::from_millis(100);
 
 pub struct GameReader<'a> {
     game: &'a GameProcess,
     map: AddressMap,
     equipment: Option<Equipment>,
     equipment_read_at: Option<Instant>,
+    damage_read_at: Option<Instant>,
     party: PartyReader,
 }
 
@@ -28,6 +30,7 @@ impl<'a> GameReader<'a> {
             game,
             equipment: None,
             equipment_read_at: None,
+            damage_read_at: None,
             party: PartyReader::default(),
         })
     }
@@ -45,13 +48,25 @@ impl<'a> GameReader<'a> {
             self.equipment_read_at = Some(Instant::now());
             self.equipment = read_equipment(game, base, map).ok().flatten();
         }
+        let targets = read_quest_targets(game, base, map).unwrap_or_default();
+        let damage = if quest.state == QuestState::InQuest
+            && self
+                .damage_read_at
+                .is_none_or(|last| last.elapsed() >= DAMAGE_EVERY)
+        {
+            self.damage_read_at = Some(Instant::now());
+            read_own_damage(game, base, map, &targets).ok()
+        } else {
+            None
+        };
         let seen = Observation {
             quest,
-            targets: read_quest_targets(game, base, map).unwrap_or_default(),
+            targets,
             monsters: monsters.unwrap_or_default(),
             weapon: read_weapon(game, base, map).ok().flatten(),
             players: read_player_count(game, base, map).ok().flatten(),
             equipment: self.equipment.clone(),
+            damage,
         };
         (seen, monster_error)
     }

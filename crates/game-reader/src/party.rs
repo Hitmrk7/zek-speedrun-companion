@@ -1,8 +1,9 @@
 //! Dégâts du groupe, pour le DPS meter : joueurs et chasseurs de soutien.
 //!
-//! L'utilisateur a autorisé cette lecture le 28 décembre 2026, pour l'affichage seulement. Rien ici
-//! ne doit être enregistré : ces types ne sont volontairement pas `Serialize`, et ne font pas partie
-//! de `Observation`, que le journal écrit.
+//! L'utilisateur a autorisé cette lecture le 28 décembre 2026, pour l'affichage seulement. Rien sur
+//! les autres ne doit être enregistré : ces types ne sont volontairement pas `Serialize`, et ne font
+//! pas partie de `Observation`. Seule exception, demandée le 29 décembre 2026 : ses propres dégâts,
+//! lus à part par `read_own_damage` et gardés avec la run.
 //!
 //! La disposition des données et les calculs viennent de HunterPie (Apache-2.0, voir
 //! `THIRD_PARTY.md`).
@@ -149,6 +150,23 @@ impl PartyReader {
     }
 }
 
+/// Dégâts du joueur local pendant une quête. Ne lit rien sur les autres joueurs.
+pub fn read_own_damage(
+    memory: &impl Memory,
+    base: u64,
+    map: &AddressMap,
+    targets: &[i32],
+) -> Result<f32, ReadError> {
+    let game = Game {
+        memory,
+        base,
+        map,
+        keys: None,
+    };
+    let own = game.pointer("Game::PlayerManager", "Player::Local")?;
+    Ok(game.damage(own, None, &|key| targets.contains(&key)))
+}
+
 impl<M: Memory> Game<'_, M> {
     /// Adresse d'une valeur rangée sous l'un des gestionnaires du jeu.
     fn at(&self, manager: &str, offsets: &str) -> Result<u64, ReadError> {
@@ -260,20 +278,7 @@ impl<M: Memory> Game<'_, M> {
             return Err(ReadError::Unreadable);
         }
         let place = slot as u64;
-        let synced = if is_self {
-            self.at("Game::QuestManager", "Quest::LocalPlayer::Damage")
-        } else {
-            self.at("Game::QuestManager", "Quest::RemotePlayer::Damage")
-                .map(|address| address + place * REMOTE_DAMAGE_SIZE)
-        };
-        let synced = synced.and_then(|address| memory.read_f32(address));
-        let damage = match synced {
-            Ok(damage) if damage.is_finite() && damage > 0.0 => damage,
-            _ => self
-                .below(player, "Player::DamageHistory")
-                .and_then(|history| self.history(history, counts))
-                .unwrap_or(0.0),
-        };
+        let damage = self.damage(player, (!is_self).then_some(place), counts);
         let rank = if is_self {
             self.at("Game::SaveManager", "Save::Player::HunterRank")
         } else {
@@ -308,6 +313,23 @@ impl<M: Memory> Game<'_, M> {
             element: status("Player::Status::Damage", ELEMENT).map(|value| value * 10.0),
             affinity: status("Player::Status::Affinity", AFFINITY),
         })
+    }
+
+    /// `place` : celle d'un autre joueur, `None` pour le joueur local.
+    fn damage(&self, player: u64, place: Option<u64>, counts: &impl Fn(i32) -> bool) -> f32 {
+        let synced = match place {
+            None => self.at("Game::QuestManager", "Quest::LocalPlayer::Damage"),
+            Some(place) => self
+                .at("Game::QuestManager", "Quest::RemotePlayer::Damage")
+                .map(|address| address + place * REMOTE_DAMAGE_SIZE),
+        };
+        match synced.and_then(|address| self.memory.read_f32(address)) {
+            Ok(damage) if damage.is_finite() && damage > 0.0 => damage,
+            _ => self
+                .below(player, "Player::DamageHistory")
+                .and_then(|history| self.history(history, counts))
+                .unwrap_or(0.0),
+        }
     }
 
     fn text(&self, address: u64) -> Result<String, ReadError> {
@@ -637,7 +659,10 @@ mod tests {
             fake.read(&mut reader, Some(&[7])).members[0].damage,
             1_350.0
         );
+        let own = |fake: &Fake| read_own_damage(&fake.memory, BASE, &fake.map, &[7]).unwrap();
+        assert_eq!(own(&fake), 1_350.0);
         fake.float(synced, 0.0);
+        assert_eq!(own(&fake), 1_200.0);
         assert_eq!(
             fake.read(&mut reader, Some(&[7])).members[0].damage,
             1_200.0

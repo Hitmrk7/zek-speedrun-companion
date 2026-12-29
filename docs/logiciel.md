@@ -22,7 +22,8 @@ Le logiciel s'installe avec `Zek-Speedrun-Companion-…-setup.exe` et s'ouvre de
   - *Last 7 days* : runs, nouveaux PB et temps en quête, aujourd'hui compris. Une première run réussie compte comme un nouveau PB.
   - *Shown on the game* : les mêmes cases que dans « Options ».
 - **Liste** : à gauche, les monstres ou les quêtes déjà joués. En haut, les filtres par arme, nombre de joueurs et résultat. Un clic sur un titre de colonne trie, un second clic inverse.
-- **Fiche** : un clic sur une run montre le temps et les paliers au milieu, puis la liste de l'équipement avec les jewels, et une note enregistrée automatiquement. L'effet d'un jewel ou les skills d'une pièce s'affichent au passage de la souris. L'écart par segment et les skills actifs sont dans deux parties à déplier.
+- **Fiche** : un clic sur une run montre le temps et les paliers au milieu, puis la liste de l'équipement avec les jewels, et une note enregistrée automatiquement. En haut à droite, « Your DPS » et les dégâts totaux. L'effet d'un jewel ou les skills d'une pièce s'affichent au passage de la souris. L'écart par segment et les skills actifs sont dans deux parties à déplier.
+- **Your DPS** : seulement le joueur local, du premier coup à la mort ou la capture du dernier monstre. Le DPS meter compte aussi l'écran de fin : son chiffre peut finir un peu plus bas. Lu même si le DPS meter est décoché. Les runs d'avant cet ajout n'en ont pas.
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
 - **Best possible time** : somme du meilleur temps de chaque segment, toutes runs comparables confondues. Ce n'est pas la colonne PB, qui vient toujours d'une seule run.
 
@@ -39,6 +40,19 @@ En bas à gauche de la fenêtre. Facultatif : sans compte, aucune run ne quitte 
 - **« Delete account »** efface tout du serveur. Les runs restent sur les appareils.
 
 Le serveur est dans `server/`, sa mise en place dans `docs/serveur.md`. Côté logiciel : `account.rs` et `sync.rs`.
+
+## Amis et classement
+
+Il faut un compte. Les amis sont liés au profil, pas à l'appareil : on les retrouve partout où on se connecte.
+
+- **Code ami** : 8 caractères, un par compte, affiché dans « Friends ». L'autre personne reçoit une demande et doit l'accepter. Si chacun a demandé l'autre, c'est accepté d'office.
+- **Ce qu'un ami voit** : pseudo, photo, runs, temps, dégâts et équipement. Jamais les notes ni les appareils.
+- **Profil d'un ami** : un clic sur son nom, puis sur une run pour sa fiche.
+- **Retirer un ami** : effet immédiat des deux côtés sur le serveur. Ses runs s'effacent de l'appareil à l'échange suivant.
+- **Leaderboard** : le meilleur temps de chacun, pour la même quête, les mêmes monstres et le même nombre de joueurs. « First places » ne compte que les chasses faites par au moins deux personnes. Filtres par monstre, arme et nombre de joueurs.
+- **Mise à jour** : à l'ouverture d'une de ces pages, puis avec la synchronisation. Jamais pendant une quête. Sans Internet, les dernières données reçues restent affichées.
+
+Côté logiciel : `friends.rs`, `ui/friends.js` et `ui/leaderboard.js`.
 
 ## Overlay
 
@@ -71,7 +85,7 @@ Même thème HunterPie que la barre de vie, et mêmes réglages : 360 pixels de 
 - **Dégâts par seconde** : comptés depuis le premier coup de chacun, recalculés toutes les demi-secondes. La flèche dit si le chiffre monte ou descend.
 - **Après la quête**, le résultat reste affiché jusqu'au changement de zone. Hors quête, il compte aussi dans les zones de chasse, jamais au camp ni au village.
 - **Chasseurs de soutien** : sans statistiques ni rang, car le jeu ne les donne pas. HunterPie affiche un rang 100 inventé, il n'est pas repris.
-- **Autres joueurs** : pseudo, rang, arme, dégâts et statistiques sont lus avec l'accord de l'utilisateur, seulement pour l'affichage. Rien n'est enregistré, et rien n'est lu si la case est décochée.
+- **Autres joueurs** : pseudo, rang, arme, dégâts et statistiques sont lus avec l'accord de l'utilisateur, seulement pour l'affichage. Rien sur eux n'est enregistré, et rien n'est lu si la case est décochée.
 
 Lecture dans `crates/game-reader/src/party.rs`, calculs dans `crates/app/src/meter.rs`.
 
@@ -88,7 +102,7 @@ Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les f
 - Logiciel installé : `%APPDATA%\perso.zek-speedrun-companion\logs\`. Une mise à jour ou une désinstallation ne les efface pas, sauf si on coche la case qui le demande.
 - Version d'essai et `read-test` : `logs/` dans le projet, ignoré par Git.
 
-Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte : `account.json` (la clé de connexion, chiffrée par Windows) et `sync.json` (ce que le serveur a déjà).
+Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte : `account.json` (la clé de connexion, chiffrée par Windows) `sync.json` (ce que le serveur a déjà), `friends.json` et le dossier `friends/` (les amis et leurs runs, effacés à la déconnexion).
 
 ## Fabriquer une nouvelle version
 

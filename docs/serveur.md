@@ -26,6 +26,15 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 6. **Logiciel** : mettre l'adresse du serveur, sans barre à la fin, dans `SERVER` (`crates/app/src/account.rs`).
 7. Tester sur deux vrais appareils avant de publier.
 
+## Mettre à jour pour les amis
+
+**Pas encore fait en ligne.** Dans cet ordre, avant de publier le logiciel :
+
+1. Dans « Console » de la base D1, recoller tout `server/schema.sql` et exécuter. Il ajoute les tables `friend_codes` et `friends` sans toucher aux autres.
+2. Remplacer le code du serveur par `server/worker.js` et déployer.
+
+Les logiciels déjà installés continuent de marcher. Sans cette mise à jour, « Friends » et « Leaderboard » affichent une erreur.
+
 ## Limites
 
 - Offre gratuite de Cloudflare, vérifiée le 29 décembre 2026 : 100 000 demandes et 100 000 lignes écrites par jour, 500 Mo par base. Un logiciel ouvert fait environ 30 demandes par heure.
@@ -34,7 +43,8 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 
 ## Sécurité
 
-- Le serveur garde l'empreinte de la clé de connexion, pas la clé. Chaque demande ne voit que les données de son propre compte.
+- Les runs d'un compte ne sont données à un autre que si l'amitié est acceptée, vérifié à chaque demande.
+- Le serveur garde l'empreinte de la clé de connexion, pas la clé. À part les amis acceptés, chaque demande ne voit que les données de son propre compte.
 - Discord renvoie toujours le navigateur vers l'appareil qui a commencé la connexion (`127.0.0.1`), avec un code de 2 minutes inutilisable sans le secret resté dans le logiciel.
 - L'accès donné par Discord sert une fois, pour lire identifiant, pseudo et photo, puis il est oublié.
 

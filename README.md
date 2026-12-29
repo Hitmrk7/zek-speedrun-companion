@@ -8,8 +8,9 @@ Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'in
 - Chaque élément se coche, se décoche, se déplace et se redimensionne dans « Options ».
 - **Accueil** : dernière run, PB à battre, progression et semaine en un coup d'œil.
 - **Journal** : toutes les runs, filtrées par monstre, quête, arme, nombre de joueurs et résultat.
-- **Fiche de run** : temps, équipement, jewels et skills, comparés à une autre run.
+- **Fiche de run** : temps, DPS du joueur, équipement, jewels et skills, comparés à une autre run.
 - **Compte facultatif** : on se connecte avec Discord et on retrouve ses runs, ses PB et ses notes sur tous ses appareils, avec une page de profil.
+- **Amis et classement** : on s'ajoute avec un code ami, on visite le profil de l'autre, et un classement compare les meilleurs temps sur les mêmes chasses.
 
 ## Installer
 
@@ -23,9 +24,10 @@ Le logiciel cherche les mises à jour à l'ouverture et demande avant d'installe
 
 - Il **lit** la mémoire du jeu, avec les droits minimaux de lecture. Il n'écrit rien, n'injecte rien et ne modifie aucun fichier du jeu.
 - Il lit les PV des monstres et la vie de leurs parties, que le jeu garde chiffrés, comme le fait HunterPie.
-- Pour le DPS meter, il lit comme HunterPie le pseudo, le rang, l'arme, les dégâts et les statistiques d'arme des joueurs du groupe, dont une partie est chiffrée. C'est seulement affiché : rien n'est enregistré ni envoyé, et rien n'est lu si le DPS meter est décoché.
+- Pour le DPS meter, il lit comme HunterPie le pseudo, le rang, l'arme, les dégâts et les statistiques d'arme des joueurs du groupe, dont une partie est chiffrée. C'est seulement affiché : rien sur les autres joueurs n'est enregistré ni envoyé, ni même lu si le DPS meter est décoché.
+- Les dégâts du joueur lui-même sont toujours lus pendant une quête, et enregistrés avec sa run.
 - Sans compte, il ne se connecte qu'à GitHub, pour les mises à jour, et les runs restent sur l'appareil.
-- Avec un compte, il envoie au serveur du projet les runs et les notes de l'utilisateur, le nom de ses appareils, son identifiant, son pseudo et sa photo Discord. Rien sur les autres chasseurs, sauf leur nombre. « Delete account » efface tout du serveur.
+- Avec un compte, il envoie au serveur du projet les runs et les notes de l'utilisateur, le nom de ses appareils, son identifiant, son pseudo et sa photo Discord. Rien sur les autres chasseurs, sauf leur nombre. Seuls les amis acceptés voient son pseudo, sa photo et ses runs, avec les temps, les dégâts et l'équipement, jamais ses notes ni ses appareils. « Delete account » efface tout du serveur.
 - Il ne marche qu'avec les versions du jeu qu'il connaît. Après une mise à jour du jeu, il faut attendre une nouvelle version du logiciel.
 
 Un outil qui lit la mémoire d'un jeu n'est pas approuvé par Capcom. Chacun l'utilise à ses propres risques.

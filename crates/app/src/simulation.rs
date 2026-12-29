@@ -80,6 +80,7 @@ pub fn run(mut recorder: Recorder) {
             weapon: Some(Weapon::DualBlades),
             players: Some(1),
             equipment: None,
+            damage: in_quest.then_some(40_000.0 * progress.clamp(0.0, 1.0)),
         };
         recorder.tick(&mut tracker, &seen, Clock::now());
         recorder.draw_bar(&seen.monsters, |_| {

@@ -55,6 +55,8 @@ pub fn run(times: [u32; 4]) -> RunRecord {
         weapons_used: vec![Weapon::DualBlades],
         players: Some(1),
         equipment: None,
+        damage: None,
+        dps: None,
         monsters: vec![monster(26, times)],
         rejected_health_readings: 0,
     }
@@ -146,12 +148,14 @@ fn an_investigation_without_stars_is_not_numbered() {
 #[test]
 fn a_run_page_compares_with_the_pb_and_adds_the_best_segments() {
     let database = Database::load().unwrap();
-    let runs = save([
+    let mut runs = save([
         run(PB),
         run([30_000, 90_000, 125_000, 190_000]),
         run([0, 0, 0, 0]),
     ]);
+    (runs[1].run.damage, runs[1].run.dps) = (Some(36_000), Some(200));
     let page = details(&database, &runs, 1, "note".to_owned());
+    assert_eq!((page.run.damage, page.run.dps), (Some(36_000), Some(200)));
     // La run arrêtée avant 75 % n'est pas proposée.
     assert_eq!(page.comparisons.len(), 1);
     assert_eq!(page.compare_to.as_deref(), Some("run-0"));

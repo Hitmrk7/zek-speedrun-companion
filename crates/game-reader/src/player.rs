@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AddressMap, Memory, ReadError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Weapon {
     GreatSword,
     SwordAndShield,

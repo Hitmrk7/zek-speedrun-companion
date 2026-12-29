@@ -18,7 +18,7 @@ function syncText(account) {
 }
 
 /** Discord picture, or the first letter of the name. */
-function portrait(user, className) {
+export function portrait(user, className) {
   const letter = h('span', { class: 'letter' }, [...user.name][0]?.toUpperCase());
   const image = user.avatar && h('img', { src: user.avatar, alt: '', draggable: 'false', onerror: () => image.replaceWith(letter) });
   return h('span', { class: `avatar ${className}`, 'aria-hidden': 'true' }, h('span', { class: 'avatar-cut' }, image || letter));
@@ -78,7 +78,8 @@ function signInPage(account, runs, showError) {
       h('ul', {},
         h('li', {}, 'Your runs, your notes, and the name and last sync of each device.'),
         h('li', {}, 'Your Discord name and picture. Not your email address or your password.'),
-        h('li', {}, 'Nothing about other hunters, except how many players there were.')),
+        h('li', {}, 'Nothing about other hunters, except how many players there were.'),
+        h('li', {}, 'Only friends you accept can see your runs. Your notes and devices stay private.')),
       h('p', { class: 'muted' }, 'An account is optional. Without one, your runs stay on this device only.')),
   ];
 }
@@ -94,12 +95,14 @@ function ranking(entries) {
   return [...found.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
+export const mostHunted = (runs) => ranking(runs.flatMap((run) => run.monsters.map((monster) => [monster.name, monster.icon])))[0];
+
 function playedTime(runs) {
   const minutes = Math.floor(runs.reduce((sum, run) => sum + (run.final_ms ?? run.official_ms ?? 0), 0) / 60000);
   return minutes < 60 ? [minutes, 'min'] : [Math.floor(minutes / 60), 'h', String(minutes % 60).padStart(2, '0')];
 }
 
-function figures(runs) {
+export function figures(runs) {
   const cleared = runs.filter((run) => run.result === 'Cleared').length;
   const [amount, unit, rest] = playedTime(runs);
   const figure = (label, ...value) => h('div', {}, h('dt', {}, label), h('dd', {}, value));
@@ -110,23 +113,29 @@ function figures(runs) {
     figure('Time in quests', String(amount), h('small', { class: 'unit' }, unit), rest));
 }
 
-function records(runs, open) {
-  const best = runs.filter((run) => run.pb === 'current').sort((a, b) => b.started_at_ms - a.started_at_ms);
-  if (best.length === 0) return h('p', { class: 'empty' }, 'Clear a quest and your first PB appears here.');
+/** Runs one under the other, the first ones only until “Show all”. */
+export function runLines(runs, open) {
   const line = (run) => h('li', {}, h('button', { type: 'button', class: 'pb-line', onclick: () => open(run.id) },
     icon(run.monsters[0]?.icon, 'pb-monster'),
     h('span', { class: 'pb-what' }, h('b', {}, monsterNames(run)), h('span', { class: 'small muted' }, run.quest)),
     h('span', { class: 'pb-weapon' }, icon(run.weapon_icon, 'weapon-icon'),
       h('span', { class: 'small' }, run.weapon, h('span', { class: 'muted' }, playersText(run.players)))),
-    h('span', { class: 'pb-time' }, time(run.final_ms))));
-  const list = h('ul', { class: 'pb-list' }, best.slice(0, FIRST).map(line));
-  const more = best.length > FIRST && h('button', {
-    type: 'button', class: 'button', onclick: () => { list.append(...best.slice(FIRST).map(line)); more.remove(); },
-  }, `Show all ${best.length}`);
+    run.final_ms == null
+      ? h('span', { class: 'pb-time none' }, run.result === 'Cleared' ? 'No time' : run.result)
+      : h('span', { class: run.pb === 'current' ? 'pb-time' : 'pb-time slower' }, time(run.final_ms))));
+  const list = h('ul', { class: 'pb-list' }, runs.slice(0, FIRST).map(line));
+  const more = runs.length > FIRST && h('button', {
+    type: 'button', class: 'button', onclick: () => { list.append(...runs.slice(FIRST).map(line)); more.remove(); },
+  }, `Show all ${runs.length}`);
   return [list, more];
 }
 
-function weapons(runs) {
+export function records(runs, open, nothing = 'Clear a quest and your first PB appears here.') {
+  const best = runs.filter((run) => run.pb === 'current').sort((a, b) => b.started_at_ms - a.started_at_ms);
+  return best.length > 0 ? runLines(best, open) : h('p', { class: 'empty' }, nothing);
+}
+
+export function weapons(runs) {
   const used = ranking(runs.filter((run) => run.weapon).map((run) => [run.weapon, run.weapon_icon])).slice(0, 5);
   return h('ul', { class: 'weapon-list' }, used.map((entry) => h('li', {},
     icon(entry.icon, 'weapon-icon'),
@@ -134,14 +143,14 @@ function weapons(runs) {
     h('span', { class: 'weapon-bar' }, h('span', { style: `width:${entry.count / used[0].count * 100}%` })))));
 }
 
-function hunted(runs) {
+export function hunted(runs) {
   const monsters = ranking(runs.flatMap((run) => run.monsters.map((monster) => [monster.name, monster.icon]))).slice(0, 6);
   return h('ul', { class: 'hunted' }, monsters.map((entry) => h('li', {},
     icon(entry.icon, 'hunted-monster'), h('span', { class: 'hunted-name' }, entry.name), h('span', { class: 'small muted' }, count(entry.count, 'run')))));
 }
 
 /** Asks before doing something that cannot be undone. */
-function confirmBox(title, text, yes, action) {
+export function confirmBox(title, text, yes, action) {
   const status = h('p', { class: 'small behind', role: 'alert' });
   const confirm = h('button', { type: 'button', class: 'button danger', onclick: async () => {
     confirm.disabled = true;
@@ -184,7 +193,7 @@ function devicesList(showError) {
 
 function profilePage(account, runs, open, showError) {
   const { user } = account;
-  const favorite = ranking(runs.flatMap((run) => run.monsters.map((monster) => [monster.name, monster.icon])))[0];
+  const favorite = mostHunted(runs);
   const since = new Date(user.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const status = h('p', { class: 'sync-status', role: 'status' });
   const button = h('button', { type: 'button', class: 'button', onclick: () => {
@@ -213,7 +222,7 @@ function profilePage(account, runs, open, showError) {
         h('div', { class: 'account-actions' },
           h('button', { type: 'button', class: 'button', onclick: () => invoke('sign_out').catch(showError) }, 'Sign out'),
           h('button', { type: 'button', class: 'button quiet', onclick: () => confirmBox('Delete your account?',
-            'Your profile, runs and notes are erased from the server, and every device is signed out. This cannot be undone. The runs saved on each device stay there.',
+            'Your profile, runs, notes and friends are erased from the server, and every device is signed out. This cannot be undone. The runs saved on each device stay there.',
             'Delete account', () => invoke('delete_account')) }, 'Delete account')))),
   ];
   return { content, showSync };

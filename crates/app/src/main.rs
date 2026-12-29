@@ -4,6 +4,7 @@
 
 mod account;
 mod bar;
+mod friends;
 mod home;
 mod meter;
 mod overlay;
@@ -279,6 +280,14 @@ fn main() {
             account::sign_out_device,
             account::delete_account,
             account::sync_now,
+            friends::friends,
+            friends::refresh_friends,
+            friends::add_friend,
+            friends::accept_friend,
+            friends::remove_friend,
+            friends::friend_profile,
+            friends::friend_run_details,
+            friends::leaderboard,
             update::current_version,
             update::check_update,
             update::install_update,

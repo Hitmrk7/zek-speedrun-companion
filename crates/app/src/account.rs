@@ -26,6 +26,7 @@ use windows_sys::Win32::Security::Cryptography::{
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+use crate::friends::{self, Friends};
 use crate::store::{self, NOTES};
 use crate::sync::{Failure, Known, KnownNote, Profile, Server, User, is_run_id};
 use crate::{App, lock, wide};
@@ -67,6 +68,10 @@ pub struct Account {
     server: Option<Server>,
     folder: PathBuf,
     inner: Mutex<Inner>,
+    /// Toujours verrouillé après `inner`.
+    friends: Mutex<Friends>,
+    /// Pris pendant tout un échange sur les amis.
+    pub friends_turn: tokio::sync::Mutex<()>,
     wake: Notify,
 }
 
@@ -168,10 +173,16 @@ impl Account {
             known: store::load(&folder.join(KNOWN)).unwrap_or_default(),
             ..Inner::default()
         };
+        let friends = match inner.session {
+            Some(_) => Friends::load(folder),
+            None => Friends::default(),
+        };
         Self {
             server: (!address.is_empty()).then(|| Server::new(address)),
             folder: folder.to_owned(),
             inner: Mutex::new(inner),
+            friends: Mutex::new(friends),
+            friends_turn: tokio::sync::Mutex::new(()),
             wake: Notify::new(),
         }
     }
@@ -215,7 +226,27 @@ impl Account {
         }
     }
 
-    fn connected(&self) -> Option<(Server, String)> {
+    /// Lit les amis, avec la personne connectée.
+    pub fn with_friends<T>(&self, read: impl FnOnce(Option<&User>, &Friends) -> T) -> T {
+        let inner = lock(&self.inner);
+        let user = inner.session.as_ref().map(|session| &session.user);
+        read(user, &lock(&self.friends))
+    }
+
+    /// Change les amis, sauf si la personne s'est déconnectée entre-temps.
+    pub fn change_friends<T>(
+        &self,
+        token: &str,
+        change: impl FnOnce(&mut Friends, &Path) -> T,
+    ) -> Result<T, Failure> {
+        let inner = lock(&self.inner);
+        if inner.session.is_none() || inner.token != token {
+            return Err(Failure::SignedOut);
+        }
+        Ok(change(&mut lock(&self.friends), &self.folder))
+    }
+
+    pub fn connected(&self) -> Option<(Server, String)> {
         let inner = lock(&self.inner);
         inner.session.as_ref()?;
         Some((self.server.clone()?, inner.token.clone()))
@@ -234,7 +265,7 @@ impl Account {
         Ok(change(&mut inner.known))
     }
 
-    /// Oublie la connexion. Les runs restent sur cet appareil.
+    /// Oublie la connexion et les amis. Les runs de l'utilisateur restent sur cet appareil.
     fn forget(&self, token: &str, error: Option<String>) {
         let mut inner = lock(&self.inner);
         if inner.token != token {
@@ -245,6 +276,7 @@ impl Account {
         inner.last_sync_ms = None;
         inner.error = error;
         let _ = fs::remove_file(self.folder.join(ACCOUNT));
+        lock(&self.friends).clear(&self.folder);
     }
 }
 
@@ -493,6 +525,7 @@ pub async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Result<(), Stri
         // Sans Internet, on se déconnecte quand même ici.
         let _ = server.sign_out(&token).await;
         app.account.forget(&token, None);
+        let _ = handle.emit("friends", ());
     }
     publish(&handle);
     Ok(())
@@ -516,6 +549,7 @@ pub async fn delete_account(handle: AppHandle, app: State<'_, App>) -> Result<()
     done.map_err(|failure| failure.to_string())?;
     app.account.forget(&token, None);
     lock(&app.account.inner).known = Known::default();
+    let _ = handle.emit("friends", ());
     let _ = fs::remove_file(app.account.folder.join(KNOWN));
     publish(&handle);
     Ok(())
@@ -545,6 +579,8 @@ pub async fn keep_in_sync(handle: AppHandle) {
                 }
             }
             publish(&handle);
+            // À part : un problème avec les amis ne doit pas faire croire que les runs sont perdues.
+            let _ = friends::refresh(&handle, &server, &token).await;
         }
         if timeout(EVERY, account.wake.notified()).await.is_ok() {
             sleep(SETTLE).await;

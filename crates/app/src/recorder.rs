@@ -156,7 +156,7 @@ impl Recorder {
     }
 
     /// DPS meter. `party` n'est jamais lu s'il est décoché : cette lecture concerne aussi les autres
-    /// joueurs. Rien n'est enregistré.
+    /// joueurs. Rien n'est enregistré ici : les dégâts gardés avec la run sont lus à part, par `observe`.
     pub fn draw_meter(
         &mut self,
         seen: &Observation,

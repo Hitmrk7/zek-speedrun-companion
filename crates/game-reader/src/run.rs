@@ -25,6 +25,8 @@ pub struct Observation {
     pub weapon: Option<Weapon>,
     pub players: Option<u8>,
     pub equipment: Option<Equipment>,
+    /// Dégâts du joueur local depuis le début de la quête. `None` si pas relus à cet instant.
+    pub damage: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,12 +78,16 @@ pub struct RunRecord {
     pub players: Option<u8>,
     /// Équipement au départ. Absent des journaux les plus anciens.
     pub equipment: Option<Equipment>,
+    /// Dégâts du joueur local, jamais ceux des autres. Absents des journaux les plus anciens.
+    pub damage: Option<u32>,
+    /// Dégâts par seconde, du premier coup à la mort ou la capture du dernier monstre.
+    pub dps: Option<u32>,
     pub monsters: Vec<MonsterRecord>,
     /// Lectures de PV refusées car illisibles ou absurdes.
     pub rejected_health_readings: u32,
 }
 
-#[derive(PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum QuestKey {
     Quest(i32),
     /// Toutes les enquêtes partagent le même identifiant : la difficulté le remplace.
@@ -91,14 +97,20 @@ enum QuestKey {
     },
 }
 
-/// Ce qui rend deux runs comparables.
-#[derive(PartialEq)]
-struct PbKey {
+/// Une chasse, quelle que soit l'arme.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HuntKey {
     quest: QuestKey,
     /// Identifiant, rôle et niveau de chaque monstre, triés.
     monsters: Vec<(i32, i32, i32)>,
-    weapon: Weapon,
     players: u8,
+}
+
+/// Ce qui rend deux runs comparables.
+#[derive(PartialEq)]
+struct PbKey {
+    hunt: HuntKey,
+    weapon: Weapon,
 }
 
 impl RunRecord {
@@ -122,6 +134,14 @@ impl RunRecord {
 
     /// Deux runs se comparent si leurs clés sont égales. `None` si une donnée manque.
     fn pb_key(&self) -> Option<PbKey> {
+        Some(PbKey {
+            hunt: self.hunt_key()?,
+            weapon: self.weapon?,
+        })
+    }
+
+    /// Même quête, mêmes monstres et même nombre de joueurs. `None` si une donnée manque.
+    pub fn hunt_key(&self) -> Option<HuntKey> {
         let mut monsters: Vec<_> = self
             .monsters
             .iter()
@@ -139,10 +159,9 @@ impl RunRecord {
         } else {
             QuestKey::Quest(self.quest_id)
         };
-        Some(PbKey {
+        Some(HuntKey {
             quest,
             monsters,
-            weapon: self.weapon?,
             players: self.players?,
         })
     }
@@ -207,8 +226,28 @@ struct Target {
     last_health: Option<(f32, f32)>,
 }
 
+/// Dégâts du joueur local. Les temps sont ceux du chrono de la quête.
+struct Damage {
+    total: f32,
+    first_hit: u32,
+    last_read: u32,
+}
+
+impl Damage {
+    /// Jusqu'à `end` s'il est connu, sinon jusqu'à la dernière lecture. Une seconde au moins.
+    fn per_second(&self, end: Option<u32>) -> u32 {
+        let time = end
+            .unwrap_or(self.last_read)
+            .saturating_sub(self.first_hit)
+            .max(1_000);
+        (f64::from(self.total) * 1_000.0 / f64::from(time)).round() as u32
+    }
+}
+
 struct ActiveRun {
     record: RunRecord,
+    /// `None` avant la première lecture réussie.
+    damage: Option<Damage>,
     targets: Vec<Target>,
     state: QuestState,
     last_weapon: Option<Weapon>,
@@ -337,9 +376,12 @@ impl RunTracker {
                 weapons_used: Vec::new(),
                 players: None,
                 equipment: None,
+                damage: None,
+                dps: None,
                 monsters: Vec::new(),
                 rejected_health_readings: 0,
             },
+            damage: None,
             targets: Vec::new(),
             state: quest.state,
             last_weapon: None,
@@ -394,8 +436,29 @@ impl ActiveRun {
                 equipment: equipment.clone(),
             });
         }
+        if let Some(total) = seen.damage {
+            self.track_damage(total, elapsed);
+        }
         for monster in &seen.monsters {
             self.track_monster(monster, seen, elapsed, events);
+        }
+    }
+
+    /// Mêmes règles que le DPS meter.
+    fn track_damage(&mut self, total: f32, elapsed: u32) {
+        let damage = self.damage.get_or_insert(Damage {
+            total,
+            // Déjà des dégâts : premier coup inconnu, on compte depuis le début.
+            first_hit: if total > 0.0 { 0 } else { elapsed },
+            last_read: elapsed,
+        });
+        damage.last_read = elapsed;
+        // Une lecture ratée ne doit pas faire retomber les dégâts à zéro.
+        if total > 0.0 {
+            if damage.total <= 0.0 {
+                damage.first_hit = elapsed;
+            }
+            damage.total = total;
         }
     }
 
@@ -462,11 +525,14 @@ impl ActiveRun {
             .map(|monster| monster.splits.end)
             .collect::<Option<Vec<_>>>()
             .and_then(|ends| ends.into_iter().max());
+        let cleared = result == RunResult::Cleared;
+        // Sans aucun dégât, on ne sait pas si la lecture a marché.
+        let damage = self.damage.as_ref().filter(|damage| damage.total > 0.0);
         RunRecord {
             result,
-            final_ms: (result == RunResult::Cleared)
-                .then_some(kill_ms.or(official_ms))
-                .flatten(),
+            damage: damage.map(|damage| damage.total.round() as u32),
+            dps: damage.map(|damage| damage.per_second(kill_ms.filter(|_| cleared))),
+            final_ms: cleared.then_some(kill_ms.or(official_ms)).flatten(),
             kill_ms,
             official_ms,
             monsters,
@@ -551,6 +617,7 @@ mod tests {
             weapon: Some(Weapon::GreatSword),
             players: Some(1),
             equipment: None,
+            damage: None,
         }
     }
 
@@ -652,6 +719,46 @@ mod tests {
         assert_eq!(runs[0].kill_ms, Some(3_000));
         assert_eq!(runs[0].final_ms, Some(3_000));
         assert_eq!(runs[0].official_ms, Some(23_000));
+    }
+
+    #[test]
+    fn dps_counts_from_the_first_hit_to_the_kill() {
+        let hit = |elapsed, percent, damage| Observation {
+            damage,
+            ..hunting(elapsed, percent)
+        };
+        let mut steps = vec![
+            hit(100, 100.0, Some(0.0)),
+            hit(2_000, 90.0, Some(50.0)),
+            hit(8_000, 10.0, Some(9_000.0)),
+            // Lectures ratées ou absentes : on garde la dernière bonne.
+            hit(8_100, 10.0, Some(0.0)),
+            hit(8_120, 10.0, None),
+        ];
+        let stopped = seen(QuestState::Abandoned, 8_200, vec![]);
+        let abandoned = play(&mut tracker(), &[&steps[..], &[stopped]].concat()).remove(0);
+        assert_eq!(
+            (abandoned.damage, abandoned.dps),
+            (Some(9_000), Some(1_475))
+        );
+
+        // L'écran de fin de 20 secondes ne fait pas baisser le chiffre.
+        let dead = |state| Observation {
+            damage: Some(10_000.0),
+            ..seen(state, 12_000, vec![monster(0.0, DEAD)])
+        };
+        steps.push(dead(QuestState::InQuest));
+        let mut end = dead(QuestState::InQuest);
+        end.quest.elapsed_ms = Some(32_000.0);
+        steps.push(end.clone());
+        end.quest.state = QuestState::Cleared;
+        end.damage = None;
+        steps.push(end);
+        let run = play(&mut tracker(), &steps).remove(0);
+        assert_eq!((run.damage, run.dps), (Some(10_000), Some(1_000)));
+        // Jamais lus : rien d'inventé.
+        let run = play(&mut tracker(), &full_hunt()).remove(0);
+        assert_eq!((run.damage, run.dps), (None, None));
     }
 
     #[test]

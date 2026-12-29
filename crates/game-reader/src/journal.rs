@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::{RunEvent, RunRecord};
@@ -62,7 +62,7 @@ struct Line<'a> {
 }
 
 /// Une run terminée et le nom de son fichier, sans l'extension.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedRun {
     pub id: String,
     pub run: RunRecord,
@@ -182,6 +182,8 @@ mod tests {
             weapons_used: vec![Weapon::Bow],
             players: Some(1),
             equipment: None,
+            damage: None,
+            dps: None,
             monsters: vec![MonsterRecord {
                 target_key: 7,
                 id: 19,
@@ -200,11 +202,13 @@ mod tests {
         }
     }
 
-    /// Les journaux d'avant l'équipement doivent rester lisibles.
+    /// Les journaux d'avant l'équipement et le DPS doivent rester lisibles.
     #[test]
     fn a_log_without_equipment_is_still_readable() {
         let mut old = serde_json::to_value(run()).unwrap();
-        old.as_object_mut().unwrap().remove("equipment").unwrap();
+        for name in ["equipment", "damage", "dps"] {
+            old.as_object_mut().unwrap().remove(name).unwrap();
+        }
         assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), run());
     }
 

@@ -96,6 +96,75 @@ test('many changes arrive in pages, each one once', async () => {
   assert.equal(seen.notes.length, 16);
 });
 
+test('friends see each other only after both agreed', async () => {
+  const [ann, ben, eve] = [await signIn('Ann', 'PC'), await signIn('Ben', 'PC'), await signIn('Eve', 'PC')];
+  await ann('PUT', '/runs/run-1', { data: 'AAAA' });
+  await ann('PUT', '/notes/run-1', { text: 'secret', base: 0 });
+  const mine = async (who) => (await who('GET', '/account')).user.id;
+  const [annId, benId] = [await mine(ann), await mine(ben)];
+  const { code } = await ann('GET', '/friends');
+  assert.match(code, /^[2-9A-HJ-NP-Z]{8}$/);
+  // Le même code à chaque fois : il appartient au profil, pas à l'appareil.
+  assert.equal((await (await signIn('Ann', 'Claw'))('GET', '/friends')).code, code);
+
+  // Le code se tape comme on veut. Une demande ne montre encore aucune run.
+  const typed = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `;
+  assert.deepEqual(await ben('POST', '/friends', { code: typed }), { status: 200, name: 'Ann', accepted: false });
+  await ben('POST', '/friends', { code });
+  const waiting = await ann('GET', '/friends');
+  assert.deepEqual([waiting.friends, waiting.received, waiting.sent], [[], [{ id: benId, name: 'Ben', avatar: null }], []]);
+  assert.deepEqual((await ben('GET', '/friends')).sent.map(({ name }) => name), ['Ann']);
+  assert.equal((await ben('GET', `/friends/${annId}?since=0`)).status, 403);
+  // Celui qui demande ne peut pas accepter à la place de l'autre.
+  assert.equal((await ben('PUT', `/friends/${annId}`)).status, 404);
+  assert.equal((await ben('GET', `/friends/${annId}?since=0`)).status, 403);
+
+  assert.equal((await ann('PUT', `/friends/${benId}`)).status, 200);
+  const [friend] = (await ben('GET', '/friends')).friends;
+  assert.deepEqual(friend, { id: annId, name: 'Ann', avatar: null, seq: 1 });
+  assert.deepEqual(await ben('GET', `/friends/${annId}?since=0`), { status: 200, seq: 1, more: false, runs: [{ id: 'run-1', data: 'AAAA' }] });
+  assert.deepEqual((await ben('GET', `/friends/${annId}?since=1`)).runs, []);
+  assert.equal((await eve('GET', `/friends/${annId}?since=0`)).status, 403);
+
+  // Retirer un ami coupe l'accès des deux côtés.
+  await ben('DELETE', `/friends/${annId}`);
+  assert.equal((await ben('GET', `/friends/${annId}?since=0`)).status, 403);
+  assert.equal((await ann('GET', `/friends/${benId}?since=0`)).status, 403);
+  assert.deepEqual((await ann('GET', '/friends')).friends, []);
+});
+
+test('two people who ask each other become friends, and a deleted account leaves nothing', async () => {
+  const [fay, gus] = [await signIn('Fay', 'PC'), await signIn('Gus', 'PC')];
+  const codes = [(await fay('GET', '/friends')).code, (await gus('GET', '/friends')).code];
+  assert.equal((await fay('POST', '/friends', { code: codes[1] })).accepted, false);
+  assert.equal((await gus('POST', '/friends', { code: codes[0] })).accepted, true);
+  assert.equal((await fay('GET', '/friends')).friends.length, 1);
+  assert.equal((await gus('GET', '/friends')).friends.length, 1);
+  assert.equal((await fay('POST', '/friends', { code: codes[0] })).status, 400);
+  assert.equal((await fay('POST', '/friends', { code: 'ZZZZZZZZ' })).status, 404);
+  assert.equal((await fay('POST', '/friends', { code: 5 })).status, 400);
+  await gus('DELETE', '/account');
+  assert.deepEqual((await fay('GET', '/friends')).friends, []);
+  assert.equal((await fay('POST', '/friends', { code: codes[1] })).status, 404);
+});
+
+test('the runs of a friend arrive in pages, each one once', async () => {
+  const [hal, ivy] = [await signIn('Hal', 'PC'), await signIn('Ivy', 'PC')];
+  for (let index = 0; index < 43; index += 1) await hal('PUT', `/runs/run-${index}`, { data: 'AAAA' });
+  await ivy('POST', '/friends', { code: (await hal('GET', '/friends')).code });
+  await hal('PUT', `/friends/${(await hal('GET', '/friends')).received[0].id}`);
+  const [friend] = (await ivy('GET', '/friends')).friends;
+  const seen = [];
+  let answer = { seq: 0, more: true };
+  while (answer.more) {
+    answer = await ivy('GET', `/friends/${friend.id}?since=${answer.seq}`);
+    seen.push(...answer.runs.map((run) => run.id));
+  }
+  assert.equal(seen.length, 43);
+  assert.equal(new Set(seen).size, 43);
+  assert.equal(answer.seq, friend.seq);
+});
+
 test('bad requests are refused', async () => {
   person = 'Dave';
   const code = (await browser()).searchParams.get('code');

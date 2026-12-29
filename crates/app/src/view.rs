@@ -47,6 +47,9 @@ pub struct RunRow {
     pub result: RunResult,
     pub final_ms: Option<u32>,
     pub official_ms: Option<u32>,
+    /// Dégâts de l'auteur de la run. `None` pour les runs d'avant cet ajout.
+    pub damage: Option<u32>,
+    pub dps: Option<u32>,
     pub pb: PbStatus,
     pub has_note: bool,
     /// Seulement si elle vient d'un autre appareil du même compte.
@@ -216,6 +219,8 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
         result: run.result,
         final_ms: run.final_ms,
         official_ms: run.official_ms,
+        damage: run.damage,
+        dps: run.dps,
         pb: pb_status(runs, index),
         has_note,
         device: None,

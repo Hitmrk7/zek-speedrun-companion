@@ -1,6 +1,8 @@
 import { accountButton, accountPage } from './account.js';
 import { h } from './format.js';
+import { friendPage, friendsPage } from './friends.js';
 import { homePage } from './home.js';
+import { leaderboardPage } from './leaderboard.js';
 import { library, listPage } from './list.js';
 import { opening } from './opening.js';
 import { runPage } from './run.js';
@@ -15,21 +17,26 @@ const page = $('page');
 let runs = [];
 let account = null;
 let status = { text: '', recording: false };
-/** The page behind an open run: home, list or account. */
+/** The page behind an open run: home, list, account, leaderboard, friends or friend. */
 let place = 'home';
-/** Where the account page goes back to. */
-let before = 'home';
+/** Where these pages go back to. The others are in the menu. */
+const before = { account: 'home', friend: 'friends' };
 let openRun = null;
-const scroll = { home: 0, list: 0, account: 0 };
+/** The friend whose profile is shown. */
+let friendId = null;
+const scroll = {};
+const SHARED = ['leaderboard', 'friends', 'friend'];
 
 export function showError(error) {
   $('error').textContent = String(error);
   $('error').hidden = false;
 }
 
+const canGoBack = () => openRun || place in before;
+
 function show(content, position) {
-  $('back').hidden = !openRun && place !== 'account';
-  $('home').setAttribute('aria-pressed', String(place === 'home'));
+  $('back').hidden = !canGoBack();
+  for (const name of ['home', 'leaderboard', 'friends']) $(name).setAttribute('aria-pressed', String(place === name || (name === 'friends' && place === 'friend')));
   document.body.dataset.place = place;
   page.replaceChildren(content);
   page.scrollTop = position;
@@ -41,6 +48,9 @@ function drawLibrary() {
 
 async function pageContent() {
   if (place === 'account') return accountPage(account = await invoke('account'), runs, showRun, showError);
+  if (place === 'friends') return friendsPage(await invoke('friends'), showFriend, () => go('account'), showError);
+  if (place === 'friend') return friendPage(await invoke('friend_profile', { id: friendId }), (id) => showRun(id, friendId), () => go('friends'));
+  if (place === 'leaderboard') return leaderboardPage(await invoke('leaderboard'), showRun, () => go('account'), () => go('friends'));
   if (place === 'list') return listPage(runs, showRun, () => go('list'));
   const newest = runs.reduce((last, run) => (last && last.started_at_ms > run.started_at_ms ? last : run), null);
   const [home, latest] = await Promise.all([invoke('home_page'), newest && invoke('run_details', { id: newest.id })]);
@@ -54,8 +64,10 @@ async function draw() {
     runs = await invoke('list_runs');
     drawLibrary();
     const content = await pageContent();
-    if (!openRun && place === wanted) show(content, scroll[place]);
+    if (!openRun && place === wanted) show(content, scroll[place] ?? 0);
   } catch (error) {
+    // The friend was removed, here or on their side.
+    if (place === 'friend') return go('friends');
     showError(error);
   }
 }
@@ -66,18 +78,26 @@ const keepScroll = () => { if (!openRun) scroll[place] = page.scrollTop; };
 async function go(next) {
   await page.firstElementChild?.leave?.();
   keepScroll();
-  if (next === 'account' && place !== 'account') before = place;
+  // Never a page that would come back here.
+  if (next === 'account' && !(place in before)) before.account = place;
+  if (next === 'friend' && !(place in before)) before.friend = place;
   openRun = null;
   place = next;
   scroll[next] = 0;
   await draw();
+  if (SHARED.includes(next)) invoke('refresh_friends').catch(showError);
+}
+
+function showFriend(id) {
+  friendId = id;
+  return go('friend');
 }
 
 /** From a run to the page behind it, or from the account to the page before. */
 async function back() {
   await page.firstElementChild?.leave?.();
   if (openRun) openRun = null;
-  else place = before;
+  else place = before[place];
   await draw();
 }
 
@@ -87,14 +107,17 @@ function followAccount(next) {
   if (place === 'account' && !openRun) page.firstElementChild?.update?.(account, runs);
 }
 
-async function showRun(id) {
+/** `friend`: whose run it is, or nothing for one's own. */
+async function showRun(id, friend = null) {
   keepScroll();
   openRun = id;
+  const load = (run) => (friend ? invoke('friend_run_details', { friend, id: run }) : invoke('run_details', { id: run }));
   try {
-    const details = await invoke('run_details', { id });
+    const [details, owner] = await Promise.all([load(id), friend && invoke('friends').then(({ friends }) => friends.find((other) => other.id === friend)?.name)]);
     if (openRun !== id) return;
     show(runPage(details, {
-      load: (other) => invoke('run_details', { id: other }),
+      load,
+      owner,
       saveNote: (text, previous) => invoke('save_note', { id, text, previous }),
     }), 0);
     page.focus();
@@ -106,8 +129,7 @@ async function showRun(id) {
 
 page.addEventListener('scroll', () => document.body.classList.toggle('scrolled', page.scrollTop > 8));
 $('back').addEventListener('click', back);
-$('home').addEventListener('click', () => go('home'));
-const canGoBack = () => openRun || place === 'account';
+for (const name of ['home', 'leaderboard', 'friends']) $(name).addEventListener('click', () => go(name));
 // Escape, Alt+Left and the back button of the mouse also go back.
 addEventListener('keydown', (event) => {
   if (!canGoBack() || document.querySelector('dialog[open]') || document.querySelector('.panel:not([hidden])')) return;
@@ -141,6 +163,19 @@ listen('runs-changed', async () => {
   runs = await invoke('list_runs');
   drawLibrary();
 });
+async function followFriends() {
+  const view = await invoke('friends');
+  $('requests').textContent = String(view.received.length);
+  $('requests').hidden = view.received.length === 0;
+  $('requests').title = `Friend requests: ${view.received.length}`;
+  if (openRun || !SHARED.includes(place)) return;
+  if (place === 'friends' && page.firstElementChild?.update?.(view)) return;
+  keepScroll();
+  await draw();
+}
+
+listen('friends', () => followFriends().catch(showError));
+followFriends().catch(showError);
 listen('account', ({ payload }) => followAccount(payload));
 invoke('account').then(followAccount, showError);
 invoke('current_status').then(showStatus, showError);

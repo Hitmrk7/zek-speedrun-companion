@@ -36,3 +36,17 @@ CREATE TABLE IF NOT EXISTS notes (
   PRIMARY KEY (user_id, run_id)
 );
 CREATE INDEX IF NOT EXISTS notes_by_seq ON notes (user_id, seq);
+-- Le code qu'une personne donne pour être ajoutée. À part de « users » : ce fichier peut être relancé tel quel.
+CREATE TABLE IF NOT EXISTS friend_codes (
+  user_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE
+);
+-- Une seule ligne par paire : `user_id` a demandé, `friend_id` accepte.
+CREATE TABLE IF NOT EXISTS friends (
+  user_id TEXT NOT NULL,
+  friend_id TEXT NOT NULL,
+  accepted INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, friend_id)
+);
+CREATE INDEX IF NOT EXISTS friends_by_friend ON friends (friend_id);

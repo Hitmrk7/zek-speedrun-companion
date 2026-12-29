@@ -24,7 +24,7 @@ export function result(run, other) {
   return [label, '', gap == null ? 'Not comparable' : `${diff(gap)} vs. PB`, tone(gap)];
 }
 
-function header(run, best, details) {
+function header(run, best, details, owner) {
   const [label, color, detail, detailColor] = result(run, best);
   const shown = time(run.final_ms ?? run.official_ms);
   const [whole, tenth] = shown.split('.');
@@ -50,8 +50,10 @@ function header(run, best, details) {
       h('div', { class: 'verdict' }, h('b', { class: color }, label), h('span', { class: detailColor || 'muted' }, detail))),
     h('dl', { class: 'facts' },
       h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
-      h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms)))),
-    h('p', { class: 'run-meta' }, [order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
+      h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms))),
+      run.dps != null && run.damage != null && h('div', {}, h('dt', {}, owner ? 'DPS' : 'Your DPS'), h('dd', {}, run.dps.toLocaleString('en-US')),
+        h('dd', { class: 'total' }, `${run.damage.toLocaleString('en-US')} damage`))),
+    h('p', { class: 'run-meta' }, [owner && `Run by ${owner}`, order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
 function splitsTable(mine, theirs) {
@@ -158,7 +160,8 @@ function skillsList(skills, others) {
   ];
 }
 
-export function runPage(details, { load, saveNote }) {
+/** `owner`: the friend who did this run. Their notes are private, so there is nothing to write. */
+export function runPage(details, { load, saveNote, owner }) {
   const { run, comparisons } = details;
   const best = comparisons.find((other) => other.id === details.compare_to);
   let compared = best ?? comparisons.at(-1);
@@ -236,7 +239,7 @@ export function runPage(details, { load, saveNote }) {
   }, onchange: save });
 
   const root = h('div', { class: 'run-page' },
-    header(run, best, details),
+    header(run, best, details, owner),
     h('section', { class: 'times' },
       h('div', { class: 'section-head' }, h('h2', {}, 'Splits'),
         comparisons.length > 0 ? h('label', { class: 'muted compare' }, 'Compare to', select) : h('span', { class: 'muted' }, 'Nothing to compare yet')),
@@ -248,10 +251,10 @@ export function runPage(details, { load, saveNote }) {
       details.unknown_items > 0 && h('p', { class: 'warning' }, `${details.unknown_items} item(s) are missing from the database: the skill list is incomplete.`),
       equipment,
       details.equipment.length > 0 && h('details', { class: 'more' }, h('summary', {}, 'Active skills'), skills)),
-    h('label', { class: 'notes muted' }, h('span', { class: 'note-title' }, 'Notes', saved), note),
+    owner ? h('div', { class: 'notes' }) : h('label', { class: 'notes muted' }, h('span', { class: 'note-title' }, 'Notes', saved), note),
     tip);
   update();
   // Called before leaving the page, so a note is never lost.
-  root.leave = save;
+  if (!owner) root.leave = save;
   return root;
 }

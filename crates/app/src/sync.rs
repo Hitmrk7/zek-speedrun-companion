@@ -86,14 +86,64 @@ pub struct Profile {
     pub devices: Vec<Device>,
 }
 
+/// Une autre personne, telle que le serveur la montre.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+    pub avatar: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteFriend {
+    #[serde(flatten)]
+    pub person: Person,
+    /// Numéro de sa dernière run.
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FriendList {
+    /// Le code à donner pour être ajouté.
+    pub code: String,
+    pub friends: Vec<RemoteFriend>,
+    pub received: Vec<Person>,
+    pub sent: Vec<Person>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AskedFriend {
+    pub name: String,
+    /// Vrai si l'autre personne avait déjà demandé.
+    pub accepted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FriendRuns {
+    pub seq: u64,
+    pub more: bool,
+    pub runs: Vec<RemoteRun>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RemoteRun {
     pub id: String,
+    /// Vide pour la run d'un ami : ses appareils restent privés.
+    #[serde(default)]
     pub device: String,
     data: String,
 }
 
 impl RemoteRun {
+    #[cfg(test)]
+    pub fn new(id: &str, data: String) -> Self {
+        Self {
+            id: id.to_owned(),
+            device: String::new(),
+            data,
+        }
+    }
+
     pub fn text(&self) -> io::Result<String> {
         unpack(&self.data)
     }
@@ -331,6 +381,42 @@ impl Server {
             .call(Method::PUT, &path, Some(token), Some(body))
             .await?;
         Ok(saved.seq)
+    }
+
+    pub async fn friends(&self, token: &str) -> Result<FriendList, Failure> {
+        self.call(Method::GET, "/friends", Some(token), None).await
+    }
+
+    pub async fn ask_friend(&self, token: &str, code: &str) -> Result<AskedFriend, Failure> {
+        let body = json!({ "code": code });
+        self.call(Method::POST, "/friends", Some(token), Some(body))
+            .await
+    }
+
+    pub async fn accept_friend(&self, token: &str, id: &str) -> Result<(), Failure> {
+        self.friend(Method::PUT, token, id).await
+    }
+
+    pub async fn remove_friend(&self, token: &str, id: &str) -> Result<(), Failure> {
+        self.friend(Method::DELETE, token, id).await
+    }
+
+    async fn friend(&self, method: Method, token: &str, id: &str) -> Result<(), Failure> {
+        if !is_run_id(id) {
+            return Err(Failure::Refused("Unknown friend.".to_owned()));
+        }
+        self.done(method, &format!("/friends/{id}"), token, None)
+            .await
+    }
+
+    pub async fn friend_runs(
+        &self,
+        token: &str,
+        id: &str,
+        since: u64,
+    ) -> Result<FriendRuns, Failure> {
+        let path = format!("/friends/{id}?since={since}");
+        self.call(Method::GET, &path, Some(token), None).await
     }
 
     pub async fn sign_out(&self, token: &str) -> Result<(), Failure> {
