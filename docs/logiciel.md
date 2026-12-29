@@ -85,6 +85,7 @@ Reprise du thème HunterPie de l'utilisateur (« Mon Thème DPS ») : mêmes tai
 - Elle s'affiche dès qu'un grand monstre est présent, même hors quête. Taille, position et affichage se règlent dans « Options », à part du chrono.
 - **Parties** : barre bleue = avant le prochain vacillement, orange = avant la casse, rouge = avant la coupe. « ×2 » compte les casses, ou les vacillements. Toutes les parties s'affichent 15 secondes à l'arrivée du monstre, puis seulement celles qui viennent d'être touchées.
 - Les parties que HunterPie ne sait pas nommer ne sont pas montrées.
+- **Sans les parties** : décocher « Show monster parts » dans « Options ». Restent la barre de vie, l'endurance, la rage et les altérations.
 
 Endurance, rage, capture, taille, altérations et ciblage sont lus en clair (`crates/game-reader/src/details.rs`). La vie des parties est chiffrée comme les PV, et lue avec l'accord de l'utilisateur (`parts.rs`). Faiblesses, types, tailles des couronnes et noms des parties viennent de HunterPie : `tools/monster-bar/make.py`.
 

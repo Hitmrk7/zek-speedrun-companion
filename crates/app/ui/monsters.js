@@ -2,6 +2,7 @@
 import { h, icon } from './format.js';
 import { placeOverlay } from './place.js';
 
+const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 // Shown only while the bar is being moved.
@@ -81,7 +82,7 @@ function panel(monster) {
       h('span', {}, h('b', {}, number.format(monster.health)), ` / ${number.format(monster.max_health)}`),
       monster.stamina != null && h('span', {}, 'Stamina ', h('b', {}, percent(monster.stamina)))),
     h('div', { class: 'ailments' }, monster.ailments.map(ailment)),
-    h('div', { class: 'parts' }, monster.parts.map(part)));
+    showParts && h('div', { class: 'parts' }, monster.parts.map(part)));
 }
 
 function card(monster, index) {
@@ -96,6 +97,7 @@ function card(monster, index) {
 
 let view = null;
 let moving = false;
+let showParts = true;
 function draw() {
   const shown = moving ? SAMPLE : view;
   document.body.classList.toggle('moving', moving);
@@ -105,5 +107,12 @@ function draw() {
   kept = next;
 }
 
+function applySettings(settings) {
+  showParts = settings.monsters_parts;
+  draw();
+}
+
+listen('settings', ({ payload }) => applySettings(payload));
+invoke('current_settings').then(applySettings);
 listen('monsters', ({ payload }) => { view = payload; draw(); });
 placeOverlay('monsters', 632, (value) => { moving = value; draw(); });

@@ -5,10 +5,10 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
-// `shown` and `scale` are the names used in the settings file.
+// `shown`, `scale` and the first word of `extra` are the names used in the settings file.
 export const OVERLAYS = {
-  timer: { title: 'Speedrun timer', shown: 'overlay', scale: 'scale' },
-  monsters: { title: 'Monster HP bar', shown: 'monsters', scale: 'monsters_scale' },
+  timer: { title: 'Speedrun timer', shown: 'overlay', scale: 'scale', extra: ['compact', 'Compact, timer only'] },
+  monsters: { title: 'Monster HP bar', shown: 'monsters', scale: 'monsters_scale', extra: ['monsters_parts', 'Show monster parts'] },
   meter: { title: 'DPS meter', shown: 'meter', scale: 'meter_scale' },
 };
 
@@ -31,7 +31,7 @@ export function overlaySwitch(name) {
     h('input', { type: 'checkbox', 'data-overlay': name, checked: Boolean(settings?.[shown]), onchange: ({ target }) => save({ [shown]: target.checked }) }), title);
 }
 
-function build([name, { scale }]) {
+function build([name, { scale, extra }]) {
   return h('section', { class: 'overlay-options' },
     h('div', { class: 'overlay-head' },
       overlaySwitch(name),
@@ -42,21 +42,21 @@ function build([name, { scale }]) {
       h('label', { class: 'range' }, 'Size',
         h('input', { id: `scale-${name}`, type: 'range', min: 0.5, max: 2, step: 0.05, oninput: ({ target }) => save({ [scale]: Number(target.value) }) }),
         h('output', { id: `scale-value-${name}` })),
-      name === 'timer' && h('label', { class: 'check' },
-        h('input', { id: 'set-compact', type: 'checkbox', onchange: ({ target }) => save({ compact: target.checked }) }), 'Compact, timer only')));
+      extra && h('label', { class: 'check' },
+        h('input', { id: `set-${extra[0]}`, type: 'checkbox', onchange: ({ target }) => save({ [extra[0]]: target.checked }) }), extra[1])));
 }
 
 function showSettings(next) {
   settings = next;
-  for (const [name, { shown, scale }] of Object.entries(OVERLAYS)) {
+  for (const [name, { shown, scale, extra }] of Object.entries(OVERLAYS)) {
     for (const box of document.querySelectorAll(`[data-overlay=${name}]`)) box.checked = settings[shown];
     for (const part of ['more', 'place']) $(`${part}-${name}`).hidden = !settings[shown];
     $(`scale-${name}`).value = settings[scale];
     $(`scale-value-${name}`).textContent = `${Math.round(settings[scale] * 100)}%`;
+    if (extra) $(`set-${extra[0]}`).checked = settings[extra[0]];
     // An overlay that is turned off must not stay on screen as an example.
     if (moving === name && !settings[shown]) call('move_overlay', { moving: null });
   }
-  $('set-compact').checked = settings.compact;
 }
 
 function showMoving(value) {

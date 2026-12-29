@@ -24,6 +24,8 @@ pub struct Settings {
     pub position: Option<(i32, i32)>,
     /// Barre de vie des monstres.
     pub monsters: bool,
+    /// Vie des parties, sous la barre de vie.
+    pub monsters_parts: bool,
     pub monsters_scale: f64,
     pub monsters_position: Option<(i32, i32)>,
     /// DPS meter.
@@ -40,6 +42,7 @@ impl Default for Settings {
             scale: 1.0,
             position: None,
             monsters: true,
+            monsters_parts: true,
             monsters_scale: 1.0,
             monsters_position: None,
             meter: true,
@@ -109,6 +112,7 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{"compact":true,"scale":9}"#).unwrap();
         let settings = settings.clamped();
         assert!(settings.overlay && settings.compact && settings.monsters && settings.meter);
+        assert!(settings.monsters_parts);
         assert_eq!((settings.scale, settings.monsters_scale), (2.0, 1.0));
     }
 }
