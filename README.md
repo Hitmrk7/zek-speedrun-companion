@@ -3,7 +3,7 @@
 Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'interface est en anglais.
 
 - **Overlay** : temps à 75 %, 50 %, 25 % et à la fin (à chaque phase pour Gogmazios), comparés au record, avec l'avance ou le retard en direct.
-- **Barre de vie des monstres** : PV, seuil de capture, endurance, rage, faiblesses, altérations et parties.
+- **Barre de vie des monstres** : PV, seuil de capture, endurance, rage, faiblesses, altérations et parties (les parties peuvent être masquées).
 - **DPS meter** : dégâts, dégâts par seconde, pourcentage et statistiques de chaque chasseur du groupe.
 - Chaque élément se coche, se décoche, se déplace et se redimensionne dans « Options ».
 - **Accueil** : dernière run, PB à battre, progression et semaine en un coup d'œil.

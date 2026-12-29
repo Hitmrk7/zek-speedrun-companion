@@ -127,8 +127,9 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, ou `gogmazios` pour un monstre à phases). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
-## État au 28 décembre 2026
+## État au 29 décembre 2026 (1.0.0)
 
+- **Vérifié avec de vraies chasses** : 8 runs enregistrées, seul et à quatre, réussies, échouées, abandonnées et interrompues, toutes avec un seul monstre. Pour Gogmazios, les temps par phase et la fin manquante ont été retrouvés dans ces journaux.
 - **Testé avec une fausse chasse** : liste, filtres, tri, fiche, comparaison, note, overlay dans ses quatre couleurs, mode compact, déplacement, réouverture. L'overlay laisse passer la souris et ne prend pas le clavier.
-- **Barre de vie** : comparée à un aperçu dessiné par le vrai HunterPie avec le même thème, et testée avec une fausse chasse. **Pas encore testée en jeu** : endurance, rage, capture, taille, altérations, parties et ciblage sont lus comme HunterPie, mais n'ont pas été comparés à lui.
-- **Pas encore testé** : l'overlay au-dessus du jeu, une vraie chasse enregistrée par ce logiciel, une quête à plusieurs monstres.
+- **Barre de vie** : comparée à un aperçu dessiné par le vrai HunterPie avec le même thème, et testée avec une fausse chasse, avec et sans les parties. **Pas encore testée en jeu** : endurance, rage, capture, taille, altérations, parties et ciblage sont lus comme HunterPie, mais n'ont pas été comparés à lui.
+- **Pas encore vérifié en jeu** : l'overlay au-dessus du jeu, dont les phases de Gogmazios en direct ; une quête à plusieurs monstres, dont « Proof of a Hero » et sa place sur le podium ; le DPS par segment, à comparer au DPS meter.

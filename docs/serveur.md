@@ -28,7 +28,7 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 
 ## Mettre à jour pour les amis
 
-**Fait en ligne le 29 décembre 2026**, par l'utilisateur. Vérifié : nouvelle page « What is kept », renvoi vers Discord, refus d'une fausse clé. Les étapes, dans cet ordre :
+**Fait en ligne le 29 décembre 2026**, par l'utilisateur. Vérifié : nouvelle page « What is kept », renvoi vers Discord, refus d'une fausse clé. La page d'accueil porte aussi le nom « Hunting Companion » depuis le même jour. Les étapes, dans cet ordre :
 
 1. Dans « Console » de la base D1, recoller `server/schema.sql` et exécuter, **sans les commentaires** : la console met tout sur une ligne, et le premier `--` annule la suite. Il ajoute les tables `friend_codes` et `friends` sans toucher aux autres.
 2. Remplacer le code du serveur par `server/worker.js` et déployer.
