@@ -402,6 +402,43 @@ dialog p:empty { display: none; }
 .standings b { font-size: 28px; line-height: 1; font-weight: 700; }
 .standings p { margin-top: 8px; }
 .boards-page { max-width: 1528px; margin: 0 auto; padding: 8px 44px 52px; }
+/* Podiums: the main one is bigger, in the middle. Its three steps share the same floor. */
+.podiums { margin: 0 0 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr) minmax(0, 1fr); align-items: end; gap: 36px; }
+.podium header { margin-bottom: 18px; text-align: center; }
+.podium h2 { font-size: 21px; }
+.podium.main h2 { font-size: 30px; font-weight: 700; }
+.podium-monsters { height: 84px; display: flex; justify-content: center; align-items: center; }
+.podium-monster { width: 84px; height: 84px; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, .55)); }
+.podium.main .podium-monster + .podium-monster { margin-left: -14px; }
+.podium ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 4px; border-bottom: 3px solid var(--metal-floor, #39434f); }
+.podium.main ol { --metal-floor: var(--gold); }
+.step { min-width: 0; }
+.step.first { --metal: var(--gold); --shine: #fff0bf; --height: 92px; order: 2; }
+.step.second { --metal: #c3ccd6; --shine: #fff; --height: 62px; order: 1; }
+.step.third { --metal: #d08a55; --shine: #f5c8a4; --height: 40px; order: 3; }
+.podium.main .step.first { --height: 124px; } .podium.main .step.second { --height: 84px; } .podium.main .step.third { --height: 56px; }
+.step-in { width: 100%; padding: 6px 0 0; display: flex; flex-direction: column; align-items: center; border: 0; border-radius: 4px 4px 0 0; background: none; text-align: center; }
+button.step-in:hover { background: linear-gradient(transparent, rgba(246, 245, 241, .08)); }
+.step-in > .small-avatar { margin: 8px 0 6px 4px; }
+.trophy { width: 38px; height: 38px; display: block; }
+.first .trophy { width: 52px; height: 52px; filter: drop-shadow(0 0 14px rgba(255, 207, 92, .4)); }
+.podium.main .trophy { width: 48px; height: 48px; }
+.podium.main .first .trophy { width: 76px; height: 76px; }
+.cup { fill: var(--metal); } .shine { fill: var(--shine); opacity: .75; }
+.step-name { max-width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.step-time { font-size: 21px; line-height: 1.2; font-weight: 700; }
+.first .step-time { color: var(--gold); font-size: 25px; }
+.podium.main .step-time { font-size: 27px; }
+.podium.main .first .step-time { font-size: 33px; }
+.step-dps { font-size: 15px; line-height: 1.35; font-weight: 600; }
+.step-how { min-height: 28px; display: flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+.step-weapon { width: 22px; height: 22px; flex: none; }
+.step-base { width: 100%; height: var(--height); margin-top: 10px; display: grid; place-items: center; border-top: 3px solid var(--metal); background: linear-gradient(color-mix(in srgb, var(--metal) 30%, var(--ink)), color-mix(in srgb, var(--metal) 7%, var(--ink))); }
+.step-base b { color: var(--metal); font-size: 30px; line-height: 1; font-weight: 700; }
+.podium.main .first .step-base b { font-size: 56px; }
+.step.open .trophy { opacity: .22; filter: none; }
+.step.open .step-in > .small { margin-top: 8px; }
+.step.open .step-base { opacity: .45; }
 .boards-page .filters { padding: 0 0 20px; }
 .boards-page > .button { margin-top: 28px; }
 .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); gap: 40px 56px; }
@@ -476,6 +513,9 @@ dialog p { margin: 12px 0 22px; }
   .facts { grid-row: 1; grid-column: 2; }
 }
 @media (max-width: 1140px) {
+  /* The main podium first, alone on its row. */
+  .podiums { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 32px; }
+  .podium.main { grid-column: 1 / -1; order: -1; width: min(100%, 520px); justify-self: center; }
   .profile { grid-template-columns: minmax(0, 1fr); }
   .home-grid { grid-template-columns: minmax(0, 1fr); }
   .profile-side { display: grid; grid-template: auto 1fr / 1fr 1fr; grid-auto-flow: column; column-gap: 38px; }

@@ -1,5 +1,6 @@
 [
   {"kind": "event", "level": 10, "name": "Special Assignment: Slay Gogmazios", "number": null, "targets": ["Gogmazios"]},
+  {"kind": "optional", "level": 10, "name": "Proof of a Hero", "number": null, "targets": ["Arch-tempered Rey Dau", "Arch-tempered Uth Duna", "Arch-tempered Nu Udra", "Arch-tempered Arkveld"]},
   {"kind": "event", "level": 10, "name": "Freedom from Solitude", "number": 558, "targets": ["Arch-tempered Arkveld"]},
   {"kind": "event", "level": 10, "name": "Just What the Doctor Ordered", "number": null, "targets": ["Tempered Rompopolo"]},
   {"kind": "event", "level": 10, "name": "Ruler of the Desert Kingdom", "number": null, "targets": ["Arch-tempered Rey Dau"]},

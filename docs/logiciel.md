@@ -59,6 +59,7 @@ Il faut un compte. Les amis sont liés au profil, pas à l'appareil : on les ret
 - **Ce qu'un ami voit** : pseudo, photo, runs, temps, dégâts et équipement. Jamais les notes ni les appareils.
 - **Profil d'un ami** : un clic sur son nom, puis sur une run pour sa fiche.
 - **Retirer un ami** : effet immédiat des deux côtés sur le serveur. Ses runs s'effacent de l'appareil à l'échange suivant.
+- **Podiums**, en haut du Leaderboard : « Freedom from Solitude », « Proof of a Hero » au milieu, et Gogmazios toutes quêtes confondues. Les trois meilleurs, une seule place par personne, avec leur temps et leur DPS moyen. Armes et nombres de joueurs sont mélangés, et les filtres n'y changent rien. Un clic ouvre la run.
 - **Leaderboard** : le meilleur temps de chacun, pour la même quête, les mêmes monstres et le même nombre de joueurs. « First places » ne compte que les chasses faites par au moins deux personnes. Filtres par monstre, arme et nombre de joueurs.
 - **Mise à jour** : à l'ouverture d'une de ces pages, puis avec la synchronisation. Jamais pendant une quête. Sans Internet, les dernières données reçues restent affichées.
 

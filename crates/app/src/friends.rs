@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 
 use game_data::Database;
-use game_reader::{HuntKey, RunRecord, RunResult, SavedRun, Weapon};
+use game_reader::{HuntKey, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -375,10 +375,38 @@ pub struct Board {
     pub entries: Vec<Entry>,
 }
 
+/// Une marche d'un podium : la meilleure run d'une personne, avec n'importe quelle arme.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Place {
+    /// Sa place dans `hunters`.
+    pub hunter: usize,
+    pub run: String,
+    pub quest: String,
+    pub weapon: Option<&'static str>,
+    pub weapon_icon: Option<String>,
+    pub players: Option<u8>,
+    pub final_ms: u32,
+    /// Absent des runs d'avant cet ajout.
+    pub dps: Option<u32>,
+    #[serde(skip)]
+    started_at_ms: u64,
+}
+
+/// Les trois meilleurs d'une chasse importante, quel que soit le nombre de joueurs.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Podium {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub icons: &'static [&'static str],
+    /// Du plus rapide au plus lent, trois au plus.
+    pub places: Vec<Place>,
+}
+
 #[derive(Serialize)]
 pub struct Leaderboard {
     signed_in: bool,
     hunters: Vec<Hunter>,
+    podiums: Vec<Podium>,
     boards: Vec<Board>,
     error: Option<String>,
 }
@@ -396,6 +424,7 @@ pub fn leaderboard(app: State<App>) -> Leaderboard {
             return Leaderboard {
                 signed_in: false,
                 hunters: Vec::new(),
+                podiums: Vec::new(),
                 boards: Vec::new(),
                 error: None,
             };
@@ -411,10 +440,88 @@ pub fn leaderboard(app: State<App>) -> Leaderboard {
         Leaderboard {
             signed_in: true,
             hunters: [me].into_iter().chain(others).collect(),
+            podiums: podiums(&app.database, &runs).into(),
             boards: boards(&app.database, &runs),
             error: friends.error.clone(),
         }
     })
+}
+
+const PROOF_OF_A_HERO: &str = "Proof of a Hero";
+const FREEDOM_FROM_SOLITUDE: &str = "Freedom from Solitude";
+
+/// Les podiums, dans l'ordre d'affichage : le plus important au milieu.
+/// `runs` : celles de chaque personne.
+pub fn podiums(database: &Database, runs: &[&[SavedRun]]) -> [Podium; 3] {
+    let is_quest = |run: &RunRecord, name: &str| {
+        let targets: Vec<_> = run
+            .monsters
+            .iter()
+            .map(|it| (it.id, it.role_id, it.legendary_id))
+            .collect();
+        !run.is_investigation()
+            && database
+                .event_quest(run.quest_id, run.quest_level, &targets)
+                .is_some_and(|quest| quest.name == name)
+    };
+    let gogmazios = |run: &RunRecord| {
+        !run.monsters.is_empty() && run.monsters.iter().all(MonsterRecord::is_gogmazios)
+    };
+    [
+        Podium {
+            name: FREEDOM_FROM_SOLITUDE,
+            about: "Arch-tempered Arkveld",
+            icons: &["monster-27"],
+            places: places(database, runs, |run| is_quest(run, FREEDOM_FROM_SOLITUDE)),
+        },
+        Podium {
+            name: PROOF_OF_A_HERO,
+            about: "Four arch-tempered monsters in a row",
+            icons: &["monster-23", "monster-24", "monster-25", "monster-27"],
+            places: places(database, runs, |run| is_quest(run, PROOF_OF_A_HERO)),
+        },
+        Podium {
+            name: "Gogmazios",
+            about: "Any quest",
+            icons: &["monster-12"],
+            places: places(database, runs, gogmazios),
+        },
+    ]
+}
+
+fn places(
+    database: &Database,
+    runs: &[&[SavedRun]],
+    counts: impl Fn(&RunRecord) -> bool,
+) -> Vec<Place> {
+    let mut places: Vec<_> = runs
+        .iter()
+        .enumerate()
+        .filter_map(|(hunter, theirs)| {
+            let (final_ms, index) = theirs
+                .iter()
+                .enumerate()
+                .filter(|(_, saved)| saved.run.result == RunResult::Cleared && counts(&saved.run))
+                .filter_map(|(index, saved)| Some((saved.run.final_ms?, index)))
+                // À temps égal, la première reste.
+                .min()?;
+            let SavedRun { id, run } = &theirs[index];
+            Some(Place {
+                hunter,
+                run: id.clone(),
+                quest: view::row(database, theirs, index, false).quest,
+                weapon: run.weapon.map(|weapon| weapon.name()),
+                weapon_icon: run.weapon.map(view::weapon_icon),
+                players: run.players,
+                final_ms,
+                dps: run.dps,
+                started_at_ms: run.started_at_ms,
+            })
+        })
+        .collect();
+    places.sort_by_key(|place| (place.final_ms, place.started_at_ms, place.hunter));
+    places.truncate(3);
+    places
 }
 
 /// `runs` : celles de chaque personne, triées par date. Les chasses faites par le plus de monde
@@ -564,6 +671,56 @@ mod tests {
         assert!(friends.list.is_none());
         assert!(!folder.join(LIST).exists() && !folder.join(FOLDER).exists());
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn podiums_keep_the_best_run_of_the_three_fastest_hunters() {
+        let database = Database::load().unwrap();
+        let hunt = |quest_id, monsters: &[(i32, i32)], end| {
+            let mut hunt = run([1, 2, 3, end]);
+            (hunt.quest_id, hunt.quest_level) = (quest_id, Some(10));
+            let model = hunt.monsters.remove(0);
+            hunt.monsters = monsters
+                .iter()
+                .map(|&(id, legendary_id)| MonsterRecord {
+                    id,
+                    legendary_id,
+                    ..model.clone()
+                })
+                .collect();
+            hunt
+        };
+        let arkveld = |end| hunt(558, &[(27, 2)], end);
+        // 9999 : numéro inventé pour le test.
+        let hero = |end| hunt(9999, &[(23, 2), (24, 2), (25, 2), (27, 2)], end);
+        let gogmazios = |quest_id, players, end| RunRecord {
+            players: Some(players),
+            dps: Some(74),
+            ..hunt(quest_id, &[(12, 0)], end)
+        };
+        let failed = RunRecord {
+            result: RunResult::Failed,
+            ..arkveld(5)
+        };
+        let mine = save([arkveld(900), arkveld(800), failed, gogmazios(584, 4, 700)]);
+        let ann = save([arkveld(700), gogmazios(686, 1, 600), hero(3_000)]);
+        let ben = save([arkveld(850)]);
+        // Quatrième : pas de place. Le même monstre dans une autre quête ne compte pas.
+        let cat = save([arkveld(950), hunt(9999, &[(27, 2)], 10)]);
+        let podiums = podiums(&database, &[&mine, &ann, &ben, &cat]);
+        let order = |index: usize| -> Vec<_> {
+            let places = podiums[index].places.iter();
+            places.map(|it| (it.hunter, it.final_ms)).collect()
+        };
+        assert_eq!(podiums[1].name, "Proof of a Hero");
+        assert_eq!(order(0), [(1, 700), (0, 800), (2, 850)]);
+        assert_eq!(order(1), [(1, 3_000)]);
+        // Toutes les quêtes de Gogmazios ensemble, seul ou à plusieurs.
+        assert_eq!(order(2), [(1, 600), (0, 700)]);
+        let second = &podiums[2].places[1];
+        assert_eq!((second.dps, second.players), (Some(74), Some(4)));
+        assert_eq!(second.quest, "Specter of Their Sins");
+        assert_eq!(second.run, "run-3");
     }
 
     #[test]

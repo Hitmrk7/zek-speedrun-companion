@@ -72,8 +72,12 @@ pub struct MonsterRecord {
 }
 
 impl MonsterRecord {
-    pub fn has_phases(&self) -> bool {
+    pub fn is_gogmazios(&self) -> bool {
         self.id == GOGMAZIOS
+    }
+
+    pub fn has_phases(&self) -> bool {
+        self.is_gogmazios()
     }
 
     /// Noms des paliers affichés, dans l'ordre de la chasse.

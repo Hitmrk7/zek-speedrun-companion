@@ -670,6 +670,8 @@ mod tests {
         for targets in [[(8, 0, 1), (1, 0, 1)], [(1, 0, 1), (8, 0, 1)]] {
             assert_eq!(name(9999, 7, &targets), Some("Endless Sky, Endless Sea"));
         }
+        let four = [(25, 0, 2), (23, 0, 2), arkveld, (24, 0, 2)];
+        assert_eq!(name(9999, 10, &four), Some("Proof of a Hero"));
         // Rien de sûr : variante différente, deux quêtes possibles, défi libre, monstre manquant.
         assert_eq!(name(9999, 8, &[(23, 0, 1)]), None);
         assert_eq!(name(9999, 6, &[(31, 0, 1)]), None);

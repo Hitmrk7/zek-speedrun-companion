@@ -60,7 +60,57 @@ function boardCard({ hunt, lines }, hunters, open) {
     h('ol', {}, lines.map(line)));
 }
 
-export function leaderboardPage({ signed_in: signedIn, hunters, boards, error }, open, signIn, addFriends) {
+const SVG = 'http://www.w3.org/2000/svg';
+const CUP = 'M14 6h20v3h7v5c0 6-4 10-9.500 10.800C29.900 27.600 28 29.300 26 30v5h5v3H17v-3h5v-5c-2-.7-3.900-2.400-5.500-5.200C11 24 7 20 7 14V9h7zm0 6h-4v2c0 3.300 1.700 5.900 4.700 7.100C14.200 18.900 14 16.500 14 14zm20 0v2c0 2.500-.2 4.900-.7 7.100C36.300 19.900 38 17.300 38 14v-2zM13 40h22v4H13z';
+const SHINE = 'M18 9h3v8c0 4 .8 7 2 9-3-1.500-5-6-5-11z';
+
+function trophy() {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('class', 'trophy');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [name, d] of [['cup', CUP], ['shine', SHINE]]) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('class', name);
+    svg.append(path);
+  }
+  return svg;
+}
+
+const PLACES = ['first', 'second', 'third'];
+
+/** One step of a podium. Nobody there yet: the step stays, to be taken. */
+function step(place, index, hunters, open) {
+  const base = h('span', { class: 'step-base' }, h('b', {}, String(index + 1)));
+  if (!place) {
+    return h('li', { class: `step ${PLACES[index]} open` },
+      h('div', { class: 'step-in' }, trophy(), h('span', { class: 'small muted' }, 'Open'), base));
+  }
+  const hunter = hunters[place.hunter];
+  const name = hunter.id ? hunter.name : 'You';
+  const how = [place.weapon, playersText(place.players)].filter(Boolean).join(', ');
+  return h('li', { class: `step ${PLACES[index]}` },
+    h('button', { type: 'button', class: 'step-in', title: `${name}: ${place.quest}, ${how}`, onclick: () => open(place.run, hunter.id) },
+      trophy(),
+      portrait(hunter, 'small-avatar'),
+      h('span', { class: 'step-name' }, name),
+      h('span', { class: 'step-time' }, time(place.final_ms)),
+      h('span', { class: 'step-dps' }, place.dps == null ? DASH : place.dps.toLocaleString('en-US'), ' DPS'),
+      h('span', { class: 'step-how small muted' }, icon(place.weapon_icon, 'step-weapon'), playersText(place.players)),
+      base));
+}
+
+/** The big hunts. The filters below do not change them. */
+function podiumRow(podiums, hunters, open) {
+  return h('div', { class: 'podiums' }, podiums.map(({ name, about, icons, places }, position) => (
+    h('section', { class: position === 1 ? 'podium main' : 'podium' },
+      h('header', {}, h('div', { class: 'podium-monsters' }, icons.map((monster) => icon(monster, 'podium-monster'))),
+        h('h2', {}, name), h('p', { class: 'small muted' }, about)),
+      h('ol', {}, PLACES.map((_, index) => step(places[index], index, hunters, open)))))));
+}
+
+export function leaderboardPage({ signed_in: signedIn, hunters, podiums, boards, error }, open, signIn, addFriends) {
   if (!signedIn) return signedOut('Race your friends', 'Sign in and add your friends to rank your best times on every hunt.', signIn);
   const root = h('div', { class: 'leaderboard' });
 
@@ -97,6 +147,7 @@ export function leaderboardPage({ signed_in: signedIn, hunters, boards, error },
         standings(found, hunters)),
       h('div', { class: 'boards-page' },
         error && h('p', { class: 'warning', role: 'alert' }, error),
+        podiumRow(podiums, hunters, open),
         boards.length > 0 && h('div', { class: 'filters' }, filters),
         found.length > 0
           ? h('div', { class: 'boards' }, found.slice(0, state.shown).map((board) => boardCard(board, hunters, open)))

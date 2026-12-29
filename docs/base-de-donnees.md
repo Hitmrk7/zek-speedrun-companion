@@ -12,7 +12,7 @@
 | `skills.json` | 179 | effet de chaque niveau, bonus de set et de groupe compris |
 | `monsters.json` | 55 | dont 34 grands monstres, PV de base, variantes |
 | `quests.json` | 216 | type, étoiles, objectif, monstres |
-| `event_quests.json` | 78 | 65 quêtes événement et 13 défis, voir plus bas |
+| `event_quests.json` | 79 | 65 quêtes événement, 13 défis et « Proof of a Hero », voir plus bas |
 | `weapons.json` | 1188 | les 14 types |
 | `armors.json` | 194 séries | 714 pièces |
 | `charms.json` | 64 | dont 4 charms aléatoires |
@@ -52,6 +52,7 @@ Elles ne sont ni dans mhdb-wilds-data, ni parmi les textes des archives du jeu (
 - **Sources, lues le 29 décembre 2026** : la [page officielle de Capcom](https://info.monsterhunter.com/wilds/event-quest/en-us/schedule) pour les noms, les étoiles et les cibles. Quand elle dit seulement « all target monsters », les monstres viennent d'un [guide Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3439200603) et de [Game8](https://game8.co/games/Monster-Hunter-Wilds/archives/500845), comme les 5 quêtes d'ingrédients et les 2 défis absents de la page.
 - **Confirmé en jeu par l'utilisateur** : 558 « Freedom from Solitude » et 584 « Specter of Their Sins ». Leur numéro suffit (champ `number`).
 - **Supposé** : tous les autres noms, tant qu'ils n'ont pas été vus en jeu.
+- **« Proof of a Hero »** : quête optionnelle absente de mhdb-wilds-data. Étoiles et quatre monstres lus sur [Monster Hunter Wilds Database](https://mhws-info.eggtargaryen.com/en/missions/MISSION_109005). Numéro du jeu inconnu, pas encore vue en jeu.
 - **Impossible à départager** : 13 quêtes, en 6 groupes (★6 Tempered Xu Wu, ★6 Nu Udra, ★6 Seregios, ★5 Doshaguma, ★5 Rathalos, ★4 Quematrice). Il faut confirmer leur numéro en jeu.
 - **Défis libres** : 462, 536, 547, 557 et 559 ne sont jamais devinés, car ils ont le même monstre qu'une quête événement. Supposé d'après leurs codes de mission, qui suivent tous la même forme (602000, 622000…).
 - **Nouvelle quête événement** : ajouter une ligne dans `event_quests.json`.
