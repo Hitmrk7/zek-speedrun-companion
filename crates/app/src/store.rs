@@ -16,10 +16,13 @@ pub const SETTINGS: &str = "settings.json";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Décoché : rien ne s'affiche sur le jeu, mais chaque case ci-dessous garde sa valeur.
+    pub overlays: bool,
     pub overlay: bool,
     /// Seulement le chrono et l'écart.
     pub compact: bool,
     pub scale: f64,
+    pub opacity: f64,
     /// Position choisie à la main, en pixels de l'écran.
     pub position: Option<(i32, i32)>,
     /// Barre de vie des monstres.
@@ -27,50 +30,93 @@ pub struct Settings {
     /// Vie des parties, sous la barre de vie.
     pub monsters_parts: bool,
     pub monsters_scale: f64,
+    pub monsters_opacity: f64,
     pub monsters_position: Option<(i32, i32)>,
     /// DPS meter.
     pub meter: bool,
     pub meter_scale: f64,
+    pub meter_opacity: f64,
     pub meter_position: Option<(i32, i32)>,
+    /// Hitzones du monstre combattu.
+    pub hitzones: bool,
+    pub hitzones_scale: f64,
+    pub hitzones_opacity: f64,
+    pub hitzones_position: Option<(i32, i32)>,
+    /// Objets du monstre combattu.
+    pub drops: bool,
+    pub drops_scale: f64,
+    pub drops_opacity: f64,
+    pub drops_position: Option<(i32, i32)>,
     /// Notifications quand quelqu'un bat un record du groupe.
     pub notices: bool,
     /// Ses propres records, sur le salon Discord du groupe.
     pub discord: bool,
+    /// S'ouvrir quand le jeu se lance.
+    pub with_game: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            overlays: true,
             overlay: true,
             compact: false,
             scale: 1.0,
+            opacity: 1.0,
             position: None,
             monsters: true,
             monsters_parts: true,
             monsters_scale: 1.0,
+            monsters_opacity: 1.0,
             monsters_position: None,
             meter: true,
             meter_scale: 1.0,
+            meter_opacity: 1.0,
             meter_position: None,
+            // À ajouter soi-même : l'écran est déjà bien rempli.
+            hitzones: false,
+            hitzones_scale: 1.0,
+            hitzones_opacity: 1.0,
+            hitzones_position: None,
+            drops: false,
+            drops_scale: 1.0,
+            drops_opacity: 1.0,
+            drops_position: None,
             notices: true,
             discord: true,
+            with_game: true,
         }
     }
 }
 
 impl Settings {
     pub fn clamped(mut self) -> Self {
-        for scale in [
+        let clamp = |values: [&mut f64; 5], least: f64, most: f64| {
+            for value in values {
+                *value = if value.is_finite() {
+                    value.clamp(least, most)
+                } else {
+                    1.0
+                };
+            }
+        };
+        let scales = [
             &mut self.scale,
             &mut self.monsters_scale,
             &mut self.meter_scale,
-        ] {
-            *scale = if scale.is_finite() {
-                scale.clamp(0.5, 2.0)
-            } else {
-                1.0
-            };
-        }
+            &mut self.hitzones_scale,
+            &mut self.drops_scale,
+        ];
+        clamp(scales, 0.5, 2.0);
+        // Un élément tout à fait transparent aurait l'air en panne : la case sert à le cacher.
+        let opacities = [
+            &mut self.opacity,
+            &mut self.monsters_opacity,
+            &mut self.meter_opacity,
+            &mut self.hitzones_opacity,
+            &mut self.drops_opacity,
+        ];
+        clamp(opacities, 0.2, 1.0);
         self
     }
 }
@@ -115,10 +161,13 @@ mod tests {
 
     #[test]
     fn unknown_or_missing_settings_keep_their_default() {
-        let settings: Settings = serde_json::from_str(r#"{"compact":true,"scale":9}"#).unwrap();
+        let settings: Settings =
+            serde_json::from_str(r#"{"compact":true,"scale":9,"drops_opacity":0}"#).unwrap();
         let settings = settings.clamped();
         assert!(settings.overlay && settings.compact && settings.monsters && settings.meter);
         assert!(settings.monsters_parts && settings.notices && settings.discord);
+        assert!(settings.overlays && settings.with_game && !settings.hitzones && !settings.drops);
         assert_eq!((settings.scale, settings.monsters_scale), (2.0, 1.0));
+        assert_eq!((settings.drops_opacity, settings.meter_opacity), (0.2, 1.0));
     }
 }

@@ -116,6 +116,11 @@ fn last_error() -> u32 {
     unsafe { GetLastError() }
 }
 
+/// Sans rien ouvrir : seulement la liste des programmes de Windows.
+pub fn is_game_running() -> bool {
+    find_process(GAME_EXE).is_some()
+}
+
 /// Cherche dans la liste des processus de Windows, sans ouvrir aucun processus.
 fn find_process(name: &str) -> Option<u32> {
     // SAFETY: appel sans pointeur ; le résultat est vérifié juste après.

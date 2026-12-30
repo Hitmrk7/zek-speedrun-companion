@@ -1,4 +1,5 @@
-//! La fenêtre principale et les éléments posés sur le jeu : le chrono, la barre de vie et le DPS meter.
+//! La fenêtre principale et les éléments posés sur le jeu : le chrono, la barre de vie, le DPS meter,
+//! les hitzones et les objets.
 //! Ce sont des fenêtres Windows normales, au-dessus du jeu : rien n'est ajouté dans le jeu.
 
 use std::sync::Mutex;
@@ -10,7 +11,9 @@ use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, ShowWindow,
+};
 
 use crate::store::Settings;
 use crate::{App, lock};
@@ -33,6 +36,15 @@ const METER_HEIGHT: f64 = 236.0 + 2.0 * MARGIN;
 /// Bord droit et haut du DPS meter dans le même HunterPie, sur un écran de 2560 × 1440.
 const METER_RIGHT: f64 = (2175.0 + 360.0) / 2560.0;
 const METER_TOP: f64 = 722.0 / 1440.0;
+/// Hitzones : la hauteur laisse la place aux 11 lignes de Zoh Shia.
+const HITZONES_WIDTH: f64 = 420.0 + 2.0 * MARGIN;
+const HITZONES_HEIGHT: f64 = 330.0 + 2.0 * MARGIN;
+/// Objets : 14 lignes pour Guardian Ebony Odogaron.
+const DROPS_WIDTH: f64 = 540.0 + 2.0 * MARGIN;
+const DROPS_HEIGHT: f64 = 400.0 + 2.0 * MARGIN;
+/// À gauche, entre les joueurs en haut et la carte en bas.
+const HITZONES_TOP: f64 = 0.16;
+const DROPS_TOP: f64 = 0.4;
 
 /// Un élément posé sur le jeu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -41,16 +53,26 @@ pub enum Overlay {
     Timer,
     Monsters,
     Meter,
+    Hitzones,
+    Drops,
 }
 
 impl Overlay {
-    pub const ALL: [Self; 3] = [Self::Timer, Self::Monsters, Self::Meter];
+    pub const ALL: [Self; 5] = [
+        Self::Timer,
+        Self::Monsters,
+        Self::Meter,
+        Self::Hitzones,
+        Self::Drops,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Timer => "overlay",
             Self::Monsters => "monsters",
             Self::Meter => "meter",
+            Self::Hitzones => "hitzones",
+            Self::Drops => "drops",
         }
     }
 
@@ -60,12 +82,15 @@ impl Overlay {
             .find(|overlay| overlay.label() == window.label())
     }
 
-    fn is_enabled(self, settings: &Settings) -> bool {
-        match self {
+    pub fn is_enabled(self, settings: &Settings) -> bool {
+        let checked = match self {
             Self::Timer => settings.overlay,
             Self::Monsters => settings.monsters,
             Self::Meter => settings.meter,
-        }
+            Self::Hitzones => settings.hitzones,
+            Self::Drops => settings.drops,
+        };
+        settings.overlays && checked
     }
 
     /// Position choisie à la main.
@@ -74,6 +99,8 @@ impl Overlay {
             Self::Timer => &mut settings.position,
             Self::Monsters => &mut settings.monsters_position,
             Self::Meter => &mut settings.meter_position,
+            Self::Hitzones => &mut settings.hitzones_position,
+            Self::Drops => &mut settings.drops_position,
         }
     }
 
@@ -84,6 +111,8 @@ impl Overlay {
             Self::Timer => (WIDTH, HEIGHT, settings.scale),
             Self::Monsters => (BAR_WIDTH, BAR_HEIGHT, settings.monsters_scale),
             Self::Meter => (METER_WIDTH, METER_HEIGHT, settings.meter_scale),
+            Self::Hitzones => (HITZONES_WIDTH, HITZONES_HEIGHT, settings.hitzones_scale),
+            Self::Drops => (DROPS_WIDTH, DROPS_HEIGHT, settings.drops_scale),
         };
         (width * scale, height * scale)
     }
@@ -149,7 +178,8 @@ fn zoom_for(monitor: &Monitor) -> f64 {
     main_zoom(monitor.size().height, scale, free)
 }
 
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
+/// `minimized` : ouvert avec le jeu, le logiciel reste dans la barre des tâches.
+pub fn create(app: &AppHandle, minimized: bool) -> tauri::Result<()> {
     let monitor = app.primary_monitor()?;
     let zoom = monitor.as_ref().map_or(1.0, zoom_for);
     let size = monitor.map_or(LogicalSize::new(1360.0, 900.0), |monitor| {
@@ -165,7 +195,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             .decorations(false)
             .background_color(tauri::window::Color(11, 14, 18, 255))
             .center()
+            .visible(!minimized)
+            .focused(!minimized)
     })?;
+    if minimized {
+        // Sans l'activer : le clavier reste au jeu.
+        show(&main, SW_SHOWMINNOACTIVE);
+    }
     main.set_zoom(zoom)?;
     let handle = app.clone();
     let window = main.clone();
@@ -197,6 +233,8 @@ fn create_overlay(app: &AppHandle, overlay: Overlay) -> tauri::Result<()> {
         Overlay::Timer => ("overlay.html", "Hunting Companion Overlay"),
         Overlay::Monsters => ("monsters.html", "Hunting Companion Monsters"),
         Overlay::Meter => ("meter.html", "Hunting Companion Meter"),
+        Overlay::Hitzones => ("hitzones.html", "Hunting Companion Hitzones"),
+        Overlay::Drops => ("drops.html", "Hunting Companion Drops"),
     };
     let (width, height) = overlay.size(&Settings::default());
     let window = build(|| {
@@ -420,6 +458,15 @@ fn default_position(overlay: Overlay, screen: PhysicalSize<u32>, width: u32) -> 
             let top = (screen_height * METER_TOP).round() as i32;
             (right + shadow - width as i32, top - shadow)
         }
+        Overlay::Hitzones => (0, (screen_height * HITZONES_TOP).round() as i32),
+        Overlay::Drops => (0, (screen_height * DROPS_TOP).round() as i32),
+    }
+}
+
+fn show(window: &WebviewWindow, command: SHOW_WINDOW_CMD) {
+    if let Ok(handle) = window.hwnd() {
+        // SAFETY: fenêtre de ce programme ; un handle périmé fait seulement échouer l'appel.
+        unsafe { ShowWindow(handle.0, command) };
     }
 }
 
@@ -428,18 +475,35 @@ fn refresh_visibility(app: &AppHandle, overlay: Overlay, window: &WebviewWindow)
     let state = app.state::<App>();
     let moving = *lock(&state.moving) == Some(overlay);
     let active = is_active(&state, overlay);
-    let notice = overlay == Overlay::Timer && state.records.on_game.load(Ordering::Relaxed);
-    let visible = moving || notice || (active && overlay.is_enabled(&lock(&state.settings)));
-    if let Ok(handle) = window.hwnd() {
-        let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
-        // SAFETY: fenêtre de ce programme ; un handle périmé fait seulement échouer l'appel.
-        unsafe { ShowWindow(handle.0, command) };
-    }
+    let settings = lock(&state.settings).clone();
+    let notice = overlay == Overlay::Timer
+        && settings.overlays
+        && state.records.on_game.load(Ordering::Relaxed);
+    let visible = moving || notice || (active && overlay.is_enabled(&settings));
+    let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+    show(window, command);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_can_be_hidden_without_losing_the_choices() {
+        let mut settings = Settings {
+            drops: true,
+            ..Settings::default()
+        };
+        assert!(Overlay::Drops.is_enabled(&settings) && !Overlay::Hitzones.is_enabled(&settings));
+        settings.overlays = false;
+        assert!(
+            !Overlay::ALL
+                .iter()
+                .any(|overlay| overlay.is_enabled(&settings))
+        );
+        settings.overlays = true;
+        assert!(Overlay::Drops.is_enabled(&settings));
+    }
 
     #[test]
     fn windows_fit_1080p_1440p_and_4k_screens() {
@@ -474,6 +538,18 @@ mod tests {
                 "{height}"
             );
             assert!(f64::from(y) > (HEIGHT + 12.0) * factor, "{height}");
+            // À gauche, les hitzones et les objets ne touchent pas la barre de vie.
+            for (overlay, wide, high) in [
+                (Overlay::Hitzones, HITZONES_WIDTH, HITZONES_HEIGHT),
+                (Overlay::Drops, DROPS_WIDTH, DROPS_HEIGHT),
+            ] {
+                let (_, top) = default_position(overlay, screen, 0);
+                assert!(wide * factor / width < BAR_LEFT, "{height}");
+                assert!(
+                    f64::from(top) + high * factor <= f64::from(height),
+                    "{height}"
+                );
+            }
         }
         // Même place que dans le HunterPie de l'utilisateur, sans la marge de 16.
         let screen = PhysicalSize::new(2560, 1440);

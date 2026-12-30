@@ -5,7 +5,9 @@
 mod account;
 mod bar;
 mod friends;
+mod guide;
 mod home;
+mod launch;
 mod meter;
 mod overlay;
 mod recorder;
@@ -27,7 +29,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use account::Account;
 use game_data::Database;
-use game_reader::{Journal, RecorderLock, SavedRun};
+use game_reader::{Journal, RecorderLock, SavedRun, is_game_running};
 use recorder::{Recorder, Status};
 use records::Records;
 use store::{NOTES, Notes, SETTINGS, Settings};
@@ -36,7 +38,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use view::{RunDetails, RunRow};
 use window::Overlay;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, MB_ICONERROR, MessageBoxW, SetForegroundWindow,
+    FindWindowW, IsIconic, MB_ICONERROR, MessageBoxW, SW_RESTORE, SetForegroundWindow, ShowWindow,
 };
 
 pub struct App {
@@ -146,16 +148,24 @@ fn publish_settings(handle: &AppHandle, app: &App) -> Result<(), String> {
 
 #[tauri::command]
 fn change_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
-    {
+    let with_game = settings.with_game;
+    let changed = {
         // Les positions changent seulement en déplaçant les éléments.
         let mut current = lock(&app.settings);
+        let changed = current.with_game != with_game;
         *current = Settings {
             position: current.position,
             monsters_position: current.monsters_position,
             meter_position: current.meter_position,
+            hitzones_position: current.hitzones_position,
+            drops_position: current.drops_position,
             ..settings
         }
         .clamped();
+        changed
+    };
+    if changed {
+        launch::open_with_game(with_game);
     }
     publish_settings(&handle, &app)
 }
@@ -245,15 +255,31 @@ fn show_existing_window() {
     // Avec la classe : l'explorateur ouvert sur le dossier du projet a presque le même titre.
     let (class, title) = (wide("Tauri Window"), wide(window::TITLE));
     // SAFETY: les deux textes finissent par un zéro ; un handle nul est sans effet.
-    unsafe { SetForegroundWindow(FindWindowW(class.as_ptr(), title.as_ptr())) };
+    unsafe {
+        let window = FindWindowW(class.as_ptr(), title.as_ptr());
+        // Ouvert avec le jeu, il est resté dans la barre des tâches.
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
+    }
 }
 
 fn main() {
-    let lock = RecorderLock::acquire();
+    let argument = std::env::args().nth(1);
+    if argument.as_deref() == Some(launch::WATCH) {
+        return launch::watch();
+    }
+    // Rouvert après une mise à jour, le logiciel garde cet argument : le jeu doit être là.
+    let with_game = argument.as_deref() == Some(launch::WITH_GAME) && is_game_running();
+    let recording = RecorderLock::acquire();
     // Une version d'essai avec son propre dossier peut tourner à côté du logiciel installé.
     let separate = cfg!(debug_assertions) && std::env::var_os("ZEK_LOGS").is_some();
-    if lock.is_none() && !separate {
-        show_existing_window();
+    if recording.is_none() && !separate {
+        // Le jeu se lance : pas question de passer devant lui.
+        if argument.as_deref() != Some(launch::WITH_GAME) {
+            show_existing_window();
+        }
         return;
     }
     tauri::Builder::default()
@@ -291,20 +317,23 @@ fn main() {
             friends::friend_profile,
             friends::friend_run_details,
             friends::leaderboard,
+            launch::launch_game,
             records::current_notices,
+            records::share_run,
             records::dismiss_notice,
             update::current_version,
             update::check_update,
             update::install_update,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let (folder, icons) = folders(&handle)?;
             let (state, journal) = load(folder, icons);
             app.manage(state);
-            if let Err(error) = window::create(&handle) {
+            if let Err(error) = window::create(&handle, with_game) {
                 fail(&format!("The window could not be opened.\n\n{error}"));
             }
+            launch::open_with_game(lock(&app.state::<App>().settings).with_game);
             tauri::async_runtime::spawn(account::keep_in_sync(handle.clone()));
             let recorder = Recorder::new(handle, journal);
             std::thread::spawn(move || {

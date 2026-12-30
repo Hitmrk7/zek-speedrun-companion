@@ -97,7 +97,7 @@ pub fn run(mut recorder: Recorder) {
             damage: in_quest.then_some(own_damage(progress)),
         };
         recorder.tick(&mut tracker, &seen, Clock::now());
-        recorder.draw_bar(&seen.monsters, |_| {
+        recorder.draw_bar(&seen, |_| {
             vec![
                 details(progress),
                 MonsterDetails {

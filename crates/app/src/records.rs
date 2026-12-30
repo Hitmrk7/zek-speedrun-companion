@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::time::sleep;
 
 use crate::account::now_ms;
-use crate::sync::{Failure, RemoteRecord, Server};
+use crate::sync::{Failure, RemoteRecord, Server, SharedRun, SharedSplit};
 use crate::view;
 use crate::window::{self, Overlay};
 use crate::{App, lock};
@@ -292,6 +292,55 @@ async fn show_on_game(handle: AppHandle, found: Vec<Notice>) {
         let _ = handle.emit_to("overlay", "notice", None::<Notice>);
         sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// Le message d'une run, quel que soit son résultat.
+fn shared_run(database: &Database, runs: &[SavedRun], id: &str) -> Option<SharedRun> {
+    let index = runs.iter().position(|saved| saved.id == id)?;
+    let row = view::row(database, runs, index, false);
+    let monsters: Vec<_> = row.monsters.iter().map(|it| it.name.as_str()).collect();
+    // Avec plusieurs tableaux, un par monstre, le message serait illisible.
+    let splits = match row.tables.as_slice() {
+        [table] => {
+            let times = table.names.iter().zip(&table.times);
+            times
+                .filter_map(|(name, time)| {
+                    Some(SharedSplit {
+                        name: name.clone(),
+                        time_ms: (*time)?,
+                    })
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    Some(SharedRun {
+        quest: hunt_name(&row),
+        monsters: monsters.join(", "),
+        weapon: row.weapon.map(str::to_owned),
+        players: row.players,
+        result: row.result,
+        time_ms: row.final_ms.or(row.official_ms),
+        is_pb: row.pb == view::PbStatus::Current,
+        dps: row.dps,
+        splits,
+    })
+}
+
+/// Poste une run de l'utilisateur sur le salon Discord du groupe, à sa demande.
+#[tauri::command]
+pub async fn share_run(app: State<'_, App>, id: &str) -> Result<(), String> {
+    let run =
+        shared_run(&app.database, &lock(&app.runs), id).ok_or("This run no longer exists.")?;
+    let (server, token) = app
+        .account
+        .connected()
+        .ok_or("Sign in with Discord first, from your account page.")?;
+    let shared = server.share_run(&token, id, &run).await;
+    shared.map_err(|failure| match failure {
+        Failure::Offline => "The server could not be reached. Try again later.".to_owned(),
+        other => other.to_string(),
+    })
 }
 
 #[tauri::command]

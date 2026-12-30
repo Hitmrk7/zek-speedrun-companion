@@ -1,6 +1,6 @@
 {
   "identifier": "default",
   "description": "Les fenêtres écoutent les événements du programme.",
-  "windows": ["main", "overlay", "monsters", "meter"],
+  "windows": ["main", "overlay", "monsters", "meter", "hitzones", "drops"],
   "permissions": ["core:event:default"]
 }

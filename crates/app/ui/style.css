@@ -74,8 +74,8 @@ select:hover { background: var(--raise-more); }
 .status { min-height: 24px; display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: 15px; line-height: 1.3; }
 .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #66707c; }
 .dot.on { background: var(--red); box-shadow: 0 0 0 4px rgba(255, 81, 59, .2); }
-.side-buttons { margin-top: 14px; display: flex; gap: 10px; }
-.side-buttons .button { flex: 1; padding: 0; }
+.side-buttons { margin-top: 14px; display: grid; gap: 10px; }
+.side-buttons .button { padding: 0; }
 
 .content { min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .strip { position: absolute; z-index: 3; inset: 0 0 auto; height: 52px; display: flex; align-items: center; transition: background .15s; }
@@ -231,7 +231,8 @@ textarea { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; bor
 .home-status .dot { width: 10px; height: 10px; }
 .home-status p { margin-top: 6px; }
 .home-overlays { margin-top: 20px; padding-top: 2px; display: grid; gap: 12px; border-top: 1px solid var(--line); }
-.home-overlays h3 { margin: 16px 0 0; font-size: 17px; font-weight: 500; color: var(--muted); }
+.home-overlays .all-overlays { margin: 14px 0 0; }
+.home-overlays .check:not(.all-overlays) { margin-left: 32px; }
 .home-overlays .check input { margin-left: 0; }
 .home-overlays .check { width: max-content; min-height: 28px; font-size: 18px; font-weight: 600; cursor: pointer; }
 .chart { position: relative; margin-top: 10px; min-height: 250px; }
@@ -455,7 +456,7 @@ button.step-in:hover { background: linear-gradient(transparent, rgba(246, 245, 2
 .rank-weapon { display: flex; align-items: center; gap: 8px; }
 .rank-gap, .rank-line .time { text-align: right; }
 
-.panel { position: fixed; z-index: 5; left: 288px; bottom: 18px; width: 340px; max-height: calc(100vh - 36px); overflow-y: auto; padding: 20px 22px 22px; display: grid; gap: 14px; background: #1a2028; border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
+.panel { position: fixed; z-index: 5; left: 288px; bottom: 18px; width: 364px; max-height: calc(100vh - 36px); overflow: hidden auto; padding: 20px 22px 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; background: #1a2028; border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
 .notices { position: fixed; z-index: 4; right: 24px; bottom: 24px; width: min(420px, calc(100vw - 48px)); display: grid; gap: 10px; }
 .notices:empty { display: none; }
 .notice { position: relative; background: #1a2028; border-left: 4px solid var(--gold); border-radius: 6px; box-shadow: 0 16px 44px rgba(0, 0, 0, .65); animation: arrive .3s ease-out; }
@@ -469,7 +470,8 @@ button.step-in:hover { background: linear-gradient(transparent, rgba(246, 245, 2
 .notice-close:hover { background: #2d3641; color: var(--paper); }
 @keyframes arrive { from { opacity: 0; translate: 0 14px; } }
 .overlay-options { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .08); }
-.overlay-options:first-child { padding-top: 0; border-top: 0; }
+.all-overlays { min-height: 32px; margin-bottom: 10px; font-weight: 600; }
+.check:has(input:disabled) { opacity: .5; }
 .overlay-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; font-weight: 600; }
 .place-buttons { display: flex; gap: 8px; }
 .place-buttons .button { min-height: 32px; min-width: 62px; padding: 0 10px; font-size: 15px; }
@@ -477,6 +479,8 @@ button.step-in:hover { background: linear-gradient(transparent, rgba(246, 245, 2
 .more .check { font-size: 14px; color: #c5cbd2; }
 .check, .range { display: flex; align-items: center; gap: 10px; }
 .check input { flex: none; width: 20px; height: 20px; accent-color: var(--red); }
+.range span { width: 58px; }
+.range output { width: 44px; text-align: right; }
 .range input { flex: 1; min-width: 0; accent-color: var(--red); }
 .panel-buttons { display: flex; gap: 12px; }
 .panel-buttons .button { flex: 1; padding: 0 8px; }
@@ -562,3 +566,4 @@ dialog p { margin: 12px 0 22px; }
   .brand { margin-top: 16px; margin-bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.run-share { max-width: 1060px; margin: 0 auto; padding: 18px 44px 0; display: flex; align-items: center; justify-content: center; gap: 14px; }

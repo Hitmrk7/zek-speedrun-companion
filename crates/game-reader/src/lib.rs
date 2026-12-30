@@ -30,7 +30,7 @@ pub use monster::{Health, Monster, MonsterStatus, read_monsters};
 pub use parts::{Part, PartKind};
 pub use party::{MemberName, Party, PartyMember, PartyReader, read_own_damage};
 pub use player::{Weapon, read_player_count, read_weapon};
-pub use process::{AttachError, GameProcess};
+pub use process::{AttachError, GameProcess, is_game_running};
 pub use quest::{QuestSnapshot, QuestState, read_quest, read_quest_targets};
 pub use reader::GameReader;
 pub use run::{

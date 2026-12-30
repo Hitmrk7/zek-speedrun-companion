@@ -164,8 +164,25 @@ function skillsList(skills, others) {
   ];
 }
 
+/** Posts the run on the Discord channel of the group. */
+function shareButton(share) {
+  const said = h('span', { class: 'small', role: 'status' });
+  const button = h('button', { type: 'button', class: 'button', onclick: async () => {
+    button.disabled = true;
+    said.textContent = 'Posting…';
+    try {
+      await share();
+      said.textContent = 'Posted';
+    } catch (error) {
+      said.textContent = String(error);
+    }
+    button.disabled = false;
+  } }, 'Post on Discord');
+  return h('div', { class: 'run-share' }, button, said);
+}
+
 /** `owner`: the friend who did this run. Their notes are private, so there is nothing to write. */
-export function runPage(details, { load, saveNote, owner }) {
+export function runPage(details, { load, saveNote, share, owner }) {
   const { run, comparisons } = details;
   const best = comparisons.find((other) => other.id === details.compare_to);
   let compared = best ?? comparisons.at(-1);
@@ -244,6 +261,7 @@ export function runPage(details, { load, saveNote, owner }) {
 
   const root = h('div', { class: 'run-page' },
     header(run, best, details, owner),
+    !owner && shareButton(share),
     h('section', { class: 'times' },
       h('div', { class: 'section-head' }, h('h2', {}, 'Splits'),
         comparisons.length > 0 ? h('label', { class: 'muted compare' }, 'Compare to', select) : h('span', { class: 'muted' }, 'Nothing to compare yet')),

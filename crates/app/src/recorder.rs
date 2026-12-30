@@ -12,6 +12,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::bar::{BarTracker, BarView};
+use crate::guide::{Change, GuideTracker};
 use crate::meter::{MeterTracker, MeterView};
 use crate::overlay::{OverlayView, overlay_view};
 use crate::window::{self, Overlay};
@@ -26,11 +27,14 @@ const METER_EVERY: Duration = Duration::from_millis(100);
 const KEEP: Duration = Duration::from_millis(500);
 /// Le résultat reste affiché après la quête.
 const KEEP_RESULT: Duration = Duration::from_secs(30);
+const GAME_CLOSED: &str = "Game not running";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Status {
     pub text: String,
     pub recording: bool,
+    /// Le jeu n'est pas ouvert : le logiciel peut le lancer.
+    pub game_closed: bool,
     /// Problème à signaler, par exemple un journal impossible à écrire.
     pub error: Option<String>,
 }
@@ -45,6 +49,8 @@ pub struct Recorder {
     last_bar_draw: Option<Instant>,
     last_bar: Option<BarView>,
     bar_until: Option<Instant>,
+    guide: GuideTracker,
+    guide_until: Option<Instant>,
     meter: Option<MeterTracker>,
     last_meter_draw: Option<Instant>,
     last_meter: Option<MeterView>,
@@ -63,6 +69,8 @@ impl Recorder {
             last_bar_draw: None,
             last_bar: None,
             bar_until: None,
+            guide: GuideTracker::default(),
+            guide_until: None,
             meter: None,
             last_meter_draw: None,
             last_meter: None,
@@ -77,7 +85,7 @@ impl Recorder {
                 Err(error) => {
                     self.status(
                         match error {
-                            AttachError::GameNotRunning => "Game not running",
+                            AttachError::GameNotRunning => GAME_CLOSED,
                             AttachError::NotReady(_) => "Game starting",
                             AttachError::OpenRefused(_) => "Windows refused access to the game",
                         },
@@ -106,7 +114,7 @@ impl Recorder {
             let started = Instant::now();
             let (seen, _) = reader.observe();
             self.tick(&mut tracker, &seen, Clock::now());
-            self.draw_bar(&seen.monsters, |monsters| reader.details(monsters));
+            self.draw_bar(&seen, |monsters| reader.details(monsters));
             self.draw_meter(&seen, || reader.party(&seen));
             thread::sleep(READ_EVERY.saturating_sub(started.elapsed()));
         }
@@ -114,6 +122,7 @@ impl Recorder {
             self.record(event, Clock::now(), None);
         }
         self.show_bar(None);
+        self.hide_guide();
         self.stop_meter();
         self.set_game_open(false);
     }
@@ -124,10 +133,10 @@ impl Recorder {
         records.game_open.store(open, Ordering::Relaxed);
     }
 
-    /// Barre de vie des monstres. `details` n'est lu que lorsqu'il faut dessiner.
+    /// Barre de vie, hitzones et objets des monstres. `details` n'est lu que lorsqu'il faut dessiner.
     pub fn draw_bar(
         &mut self,
-        monsters: &[Monster],
+        seen: &Observation,
         details: impl FnOnce(&[Monster]) -> Vec<MonsterDetails>,
     ) {
         let now = Instant::now();
@@ -138,10 +147,12 @@ impl Recorder {
             return;
         }
         self.last_bar_draw = Some(now);
+        let monsters = &seen.monsters;
+        let details = details(monsters);
+        self.draw_guide(now, seen, &details);
         let view = {
             let state = self.app.state::<App>();
-            self.bar
-                .update(now, &state.database, monsters, &details(monsters))
+            self.bar.update(now, &state.database, monsters, &details)
         };
         if view.is_some() {
             self.bar_until = Some(now + KEEP);
@@ -149,6 +160,39 @@ impl Recorder {
             return;
         }
         self.show_bar(view);
+    }
+
+    fn draw_guide(&mut self, now: Instant, seen: &Observation, details: &[MonsterDetails]) {
+        // Une liste vide peut être une lecture ratée.
+        if !seen.monsters.is_empty() {
+            self.guide_until = Some(now + KEEP);
+        } else if self.guide_until.is_some_and(|until| now < until) {
+            return;
+        }
+        let database = &self.app.state::<App>().database;
+        let shown = match self.guide.update(database, seen, details) {
+            Change::Same => return,
+            Change::Hide => false,
+            Change::Show(guide) => {
+                let _ = self.app.emit_to("hitzones", "hitzones", guide.hitzones);
+                let _ = self.app.emit_to("drops", "drops", guide.drops);
+                true
+            }
+        };
+        self.show_guide(shown);
+    }
+
+    fn show_guide(&self, shown: bool) {
+        for overlay in [Overlay::Hitzones, Overlay::Drops] {
+            if window::is_active(&self.app.state::<App>(), overlay) != shown {
+                window::set_active(&self.app, overlay, shown);
+            }
+        }
+    }
+
+    fn hide_guide(&mut self) {
+        self.guide = GuideTracker::default();
+        self.show_guide(false);
     }
 
     fn show_bar(&mut self, view: Option<BarView>) {
@@ -180,7 +224,7 @@ impl Recorder {
         }
         self.last_meter_draw = Some(now);
         let state = self.app.state::<App>();
-        let enabled = lock(&state.settings).meter;
+        let enabled = Overlay::Meter.is_enabled(&lock(&state.settings));
         if !enabled {
             return self.stop_meter();
         }
@@ -299,6 +343,7 @@ impl Recorder {
         let state = self.app.state::<App>();
         let mut status = lock(&state.status);
         if status.text != text || status.recording != recording {
+            status.game_closed = text == GAME_CLOSED;
             status.text = text.to_owned();
             status.recording = recording;
             let _ = self.app.emit("status", &*status);

@@ -1,8 +1,8 @@
 // Serveur des comptes : connexion avec Discord, runs et notes de chaque utilisateur.
 // Fait pour l'offre gratuite de Cloudflare (Workers + D1). Aucune dépendance.
 // Réglages attendus : DB (base D1), DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET.
-// Pour annoncer les records : DISCORD_WEBHOOK (secret) et RECORDS_GROUP, le code ami d'une personne.
-// Seuls elle et ses amis sont annoncés.
+// Pour poster les records et les runs : DISCORD_WEBHOOK (secret) et RECORDS_GROUP, le code ami d'une personne.
+// Seuls elle et ses amis peuvent y poster.
 
 const MINUTE = 60_000;
 const PAGE = 20;
@@ -16,6 +16,10 @@ const RUN_ID = /^[\w-]{1,100}$/;
 const MAX_FRIENDS = 100;
 /** Records annoncés par jour et par compte. */
 const MAX_RECORDS = 30;
+/** Runs postées à la main, par jour et par compte. */
+const MAX_SHARED = 30;
+/** Devant l'identifiant d'une run postée à la main, dans la table des records. Interdit dans RUN_ID. */
+const SHARED = 'shared:';
 const DAY = 24 * 60 * MINUTE;
 /** 32 signes, sans 0, 1, I ni O, faciles à confondre. */
 const CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -70,7 +74,7 @@ const PRIVACY = `<p>Your account keeps only what is needed to find your runs on 
 <li>the name you give to each device, and when it last synced.</li></ul>
 <p>Nothing about the other hunters is sent, except how many players there were.</p>
 <p>Only the friends you accepted can see your name, your picture and your runs, with their times, damage and equipment. They never see your notes or your devices. When you remove a friend, neither of you can see the other any more.</p>
-<p>When you beat a record of your group of friends, your name, your picture, the quest, your weapon and your time can be posted on the Discord channel of that group. You can turn this off in the options of the app.</p>
+<p>When you beat a record of your group of friends, your name, your picture, the quest, your weapon and your time can be posted on the Discord channel of that group. You can turn this off in the options of the app. A run is also posted there when you ask for it with its button.</p>
 <p>To erase everything from the server, open your account in the app and choose “Delete account”.</p>`;
 
 async function readJson(request) {
@@ -330,6 +334,33 @@ function whole(value, least, most) {
   return value;
 }
 
+/** Écrit sur le salon Discord et renvoie son code de réponse, ou 0 sans réponse. */
+async function announce(env, embed) {
+  try {
+    const { status } = await fetch(env.DISCORD_WEBHOOK, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/Hitmrk7/zek-speedrun-companion, 1)' },
+      body: JSON.stringify({ username: 'Hunting Companion', allowed_mentions: { parse: [] }, embeds: [embed] }),
+    });
+    return status;
+  } catch (error) {
+    console.error(error);
+    return 0;
+  }
+}
+
+/** Le message n'est pas parti : la place réservée est rendue, et la raison donnée. */
+async function notPosted(env, user, id, status) {
+  await env.DB.prepare('DELETE FROM records WHERE user_id = ? AND run_id = ?').bind(user, id).run();
+  // Le lien a été supprimé dans Discord : réessayer ne servirait à rien.
+  if (status >= 400 && status < 500 && status !== 429) throw new Refused(502, 'Discord refused the message.');
+  throw new Error(`Discord answered ${status}`);
+}
+
+const hasRun = (env, user, run) => env.DB.prepare('SELECT 1 FROM runs WHERE user_id = ? AND id = ?').bind(user, run).first();
+const playersText = (players) => (players === 1 ? 'Solo' : `${players} players`);
+const signature = (me, words) => ({ name: `${me.name} ${words}`, ...(me.avatar && { icon_url: me.avatar }) });
+
 /** Annonce un record sur Discord. Des amis dans la même chasse ne l'annoncent qu'une fois. */
 async function postRecord(request, env, run, { user_id: user }) {
   const body = await readJson(request);
@@ -339,7 +370,7 @@ async function postRecord(request, env, run, { user_id: user }) {
   const final = whole(body.final_ms, 1, DAY);
   const previous = whole(body.previous_ms, final + 1, DAY);
   if (!env.DISCORD_WEBHOOK || !await inGroup(env, user)) return json({ posted: false });
-  if (!await env.DB.prepare('SELECT 1 FROM runs WHERE user_id = ? AND id = ?').bind(user, run).first()) throw new Refused(404, 'This run is not on the server.');
+  if (!await hasRun(env, user, run)) throw new Refused(404, 'This run is not on the server.');
   const holder = body.holder == null ? null : text(body.holder, 100);
   if (holder != null && !await areFriends(env, user, holder)) throw new Refused(403, 'You are not friends any more.');
   const now = Date.now();
@@ -348,35 +379,61 @@ async function postRecord(request, env, run, { user_id: user }) {
     env.DB.prepare('DELETE FROM records WHERE posted_at < ?').bind(now - 2 * DAY),
     env.DB.prepare(`INSERT INTO records (user_id, run_id, quest, players, final_ms, posted_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6
       WHERE NOT EXISTS (SELECT 1 FROM records WHERE ?4 > 1 AND quest = ?3 AND players = ?4 AND ABS(final_ms - ?5) <= 2000)
-      AND (SELECT COUNT(*) FROM records WHERE user_id = ?1 AND posted_at > ?6 - ${DAY}) < ${MAX_RECORDS}
+      AND (SELECT COUNT(*) FROM records WHERE user_id = ?1 AND run_id NOT LIKE '${SHARED}%' AND posted_at > ?6 - ${DAY}) < ${MAX_RECORDS}
       ON CONFLICT DO NOTHING RETURNING run_id`).bind(user, run, quest, players, final, now),
   ]);
   if (!results.length) return json({ posted: false });
   const [me, other] = [await profile(env, user), holder && await profile(env, holder)];
-  const details = [weapon, players === 1 ? 'Solo' : `${players} players`].filter(Boolean).join(', ');
-  let status = 0;
-  try {
-    ({ status } = await fetch(env.DISCORD_WEBHOOK, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/Hitmrk7/zek-speedrun-companion, 1)' },
-      body: JSON.stringify({
-        username: 'Hunting Companion',
-        allowed_mentions: { parse: [] },
-        embeds: [{
-          color: 0xffcf5c,
-          author: { name: `${me.name} beat the record`, ...(me.avatar && { icon_url: me.avatar }) },
-          title: plain(quest),
-          description: `**${clock(final)}**, ${gain(previous - final)} faster than ${other ? plain(other.name) : 'before'}`,
-          footer: { text: details },
-        }],
-      }),
-    }));
-  } catch (error) { console.error(error); }
+  const status = await announce(env, {
+    color: 0xffcf5c,
+    author: signature(me, 'beat the record'),
+    title: plain(quest),
+    description: `**${clock(final)}**, ${gain(previous - final)} faster than ${other ? plain(other.name) : 'before'}`,
+    footer: { text: [weapon, playersText(players)].filter(Boolean).join(', ') },
+  });
   if (status >= 200 && status < 300) return json({ posted: true });
-  await env.DB.prepare('DELETE FROM records WHERE user_id = ? AND run_id = ?').bind(user, run).run();
-  // Le lien a été supprimé dans Discord : réessayer ne servirait à rien.
-  if (status >= 400 && status < 500 && status !== 429) throw new Refused(502, 'Discord refused the message.');
-  throw new Error(`Discord answered ${status}`);
+  return notPosted(env, user, run, status);
+}
+
+/** Poste une run à la demande de son auteur, quel que soit son résultat. */
+async function shareRun(request, env, run, { user_id: user }) {
+  const body = await readJson(request);
+  const optional = (value, read) => (value == null ? null : read(value));
+  const quest = text(body.quest, 200);
+  const monsters = optional(body.monsters || null, (value) => text(value, 200));
+  const weapon = optional(body.weapon, (value) => text(value, 40));
+  const players = optional(body.players, (value) => whole(value, 1, 8));
+  const result = text(body.result, 20);
+  const time = optional(body.time_ms, (value) => whole(value, 1, DAY));
+  const dps = optional(body.dps, (value) => whole(value, 0, 1_000_000));
+  if (!Array.isArray(body.splits) || body.splits.length > 12) throw new Refused(400, 'Invalid request.');
+  const splits = body.splits.map((split) => `${plain(text(split?.name, 60))} **${clock(whole(split?.time_ms, 0, DAY))}**`);
+  if (!env.DISCORD_WEBHOOK || !await inGroup(env, user)) throw new Refused(403, 'Only the group of the Discord channel can post there.');
+  if (!await hasRun(env, user, run)) throw new Refused(404, 'This run is not on the server yet. Try again in a moment.');
+  const now = Date.now();
+  const id = SHARED + run;
+  // Une minute entre deux envois de la même run : un double clic ne fait qu'un message.
+  const [, { results }] = await env.DB.batch([
+    env.DB.prepare('DELETE FROM records WHERE posted_at < ?').bind(now - 2 * DAY),
+    env.DB.prepare(`INSERT INTO records (user_id, run_id, quest, players, final_ms, posted_at) SELECT ?1, ?2, ?3, 1, 0, ?4
+      WHERE (SELECT COUNT(*) FROM records WHERE user_id = ?1 AND run_id LIKE '${SHARED}%' AND posted_at > ?4 - ${DAY}) < ${MAX_SHARED}
+      ON CONFLICT DO UPDATE SET posted_at = ?4 WHERE posted_at < ?4 - ${MINUTE} RETURNING run_id`).bind(user, id, quest, now),
+  ]);
+  if (!results.length) throw new Refused(429, 'This run was just posted, or you posted too many runs today.');
+  const cleared = result === 'Cleared';
+  const shown = time == null ? null : `**${clock(time)}**`;
+  const status = await announce(env, {
+    color: cleared ? 0xff513b : 0x66707c,
+    author: signature(await profile(env, user), 'shared a run'),
+    title: plain(quest),
+    description: [
+      cleared ? [shown ?? '**Cleared**', body.is_pb === true && 'PB'].filter(Boolean).join(', ') : [`**${plain(result)}**`, shown && `after ${shown}`].filter(Boolean).join(' '),
+      splits.join(' · '),
+    ].filter(Boolean).join('\n'),
+    footer: { text: [monsters !== quest && monsters, weapon, players && playersText(players), dps && `${dps.toLocaleString('en-US')} DPS`].filter(Boolean).join(', ') },
+  });
+  if (status >= 200 && status < 300) return json({ posted: true });
+  return notPosted(env, user, id, status);
 }
 
 async function deleteAccount(env, { user_id: user }) {
@@ -420,6 +477,7 @@ async function route(request, env) {
   if (action === 'DELETE /friends/:id') return removeFriend(env, user, second);
   if (action === 'PUT /runs/:id') return addRun(request, env, second, user);
   if (action === 'PUT /records/:id') return postRecord(request, env, second, user);
+  if (action === 'POST /shared/:id') return shareRun(request, env, second, user);
   if (action === 'PUT /notes/:id') return saveNote(request, env, second, user);
   throw new Refused(404, 'Not found.');
 }

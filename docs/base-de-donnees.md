@@ -11,6 +11,7 @@
 | --- | --- | --- |
 | `skills.json` | 179 | effet de chaque niveau, bonus de set et de groupe compris |
 | `monsters.json` | 55 | dont 34 grands monstres, PV de base, variantes |
+| `monster_guides.json` | 34 | hitzones et taux des objets des grands monstres, par rang |
 | `quests.json` | 216 | type, étoiles, objectif, monstres |
 | `event_quests.json` | 79 | 65 quêtes événement, 13 défis et « Proof of a Hero », voir plus bas |
 | `weapons.json` | 1188 | les 14 types |
@@ -22,6 +23,16 @@
 | `artian_skills.json` | 294 | bonus de set et de groupe des armes Artian |
 
 Pour la refaire après un patch : `cargo run -p build-database -- <dossier output/merged> <enumsmhwilds.json> <enums_mappings_mhwilds.json>`. L'outil s'arrête si un nom anglais manque ou si une pièce renvoie à un skill inconnu.
+
+## Hitzones et objets
+
+`monster_guides.json` vient de `Monsters.json`, `PartNames.json` et `Item.json` du même projet.
+
+- Les parties qui prennent les mêmes dégâts sont sur une ligne : « Left Leg » et « Right Leg » donnent « Legs ».
+- Une partie sans nom n'est gardée que si elle est plus fragile que toutes les autres pour une sorte d'arme.
+- Chaque taux est `[le plus bas, le plus haut]`. Les récompenses de quête mélangent plusieurs tirages : leur total fait 400 % pour beaucoup de monstres.
+- Non repris : restes trouvés sur la carte (`carve-rotten`, `carve-crystallized`), quantités, résistance à l'étourdissement.
+- **Pas comparé au jeu** pour l'instant.
 
 ## Vérifié
 

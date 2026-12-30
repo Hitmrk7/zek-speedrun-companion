@@ -403,7 +403,7 @@ async fn wait_for_browser(
     let (verifier, state) = (random()?, random()?);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier));
     let address = server.address();
-    open_browser(&format!(
+    open_address(&format!(
         "{address}/login?port={port}&challenge={challenge}&state={state}"
     ))?;
     let code = loop {
@@ -521,7 +521,8 @@ async fn respond(stream: &mut TcpStream, signed_in: bool) -> std::io::Result<()>
     stream.shutdown().await
 }
 
-fn open_browser(address: &str) -> Result<(), String> {
+/// Ouvre une adresse avec le programme prévu par Windows : le navigateur, ou Steam.
+pub fn open_address(address: &str) -> Result<(), String> {
     // Essais automatiques : l'adresse est écrite dans un fichier, aucun navigateur ne s'ouvre.
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("ZEK_BROWSER") {

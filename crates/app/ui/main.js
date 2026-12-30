@@ -121,6 +121,7 @@ async function showRun(id, friend = null) {
     show(runPage(details, {
       load,
       owner,
+      share: () => invoke('share_run', { id }),
       saveNote: (text, previous) => invoke('save_note', { id, text, previous }),
     }), 0);
     page.focus();
@@ -150,10 +151,24 @@ $('minimize').addEventListener('click', () => appWindow.minimize());
 $('maximize').addEventListener('click', () => appWindow.toggleMaximize());
 $('close').addEventListener('click', () => appWindow.close());
 
+$('launch').addEventListener('click', async () => {
+  const button = $('launch');
+  button.disabled = true;
+  button.textContent = 'Starting…';
+  await invoke('launch_game').catch(showError);
+  // Steam can take a while. The button leaves by itself once the game is there.
+  setTimeout(() => {
+    button.disabled = false;
+    button.textContent = 'Launch Wilds';
+  }, 10000);
+});
+
 function showStatus(next) {
   status = next;
   const { text, recording, error } = next;
   if (place === 'home' && !openRun) page.firstElementChild?.setStatus?.(next);
+  // Without the game, one click starts it.
+  $('launch').hidden = !next.game_closed;
   $('status').replaceChildren(h('span', { class: recording ? 'dot on' : 'dot' }), text);
   if (error) showError(error);
 }

@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use game_reader::RunResult;
 use reqwest::{Client, Method, StatusCode, redirect};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -159,6 +160,26 @@ pub struct RemoteRecord {
     pub previous_ms: u32,
     /// L'ami qui avait le record. Absent : la même personne.
     pub holder: Option<String>,
+}
+
+/// Une run postée à la main sur le salon Discord du groupe.
+#[derive(Debug, Serialize)]
+pub struct SharedRun {
+    pub quest: String,
+    pub monsters: String,
+    pub weapon: Option<String>,
+    pub players: Option<u8>,
+    pub result: RunResult,
+    pub time_ms: Option<u32>,
+    pub is_pb: bool,
+    pub dps: Option<u32>,
+    pub splits: Vec<SharedSplit>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SharedSplit {
+    pub name: String,
+    pub time_ms: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -393,6 +414,12 @@ impl Server {
     ) -> Result<(), Failure> {
         let body = serde_json::to_value(record).map_err(io::Error::from)?;
         self.done(Method::PUT, &format!("/records/{run}"), token, Some(body))
+            .await
+    }
+
+    pub async fn share_run(&self, token: &str, id: &str, run: &SharedRun) -> Result<(), Failure> {
+        let body = serde_json::to_value(run).map_err(io::Error::from)?;
+        self.done(Method::POST, &format!("/shared/{id}"), token, Some(body))
             .await
     }
 

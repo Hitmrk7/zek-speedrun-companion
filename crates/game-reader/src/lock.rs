@@ -14,7 +14,8 @@ impl RecorderLock {
         Self::named("Local\\ZekSpeedrunCompanionRecorder")
     }
 
-    fn named(name: &str) -> Option<Self> {
+    /// Pareil, pour un autre usage que l'enregistrement.
+    pub fn named(name: &str) -> Option<Self> {
         let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
         // SAFETY: `name` finit par un zéro et vit pendant l'appel.
         let (handle, error) = unsafe {

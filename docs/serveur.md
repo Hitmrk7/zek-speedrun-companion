@@ -39,7 +39,7 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 
 L'éditeur de Cloudflare signale une erreur de type sur `URLSearchParams` : elle n'empêche rien.
 
-## Annoncer les records sur Discord
+## Annoncer les records et les runs sur Discord
 
 **Réglé en ligne le 30 décembre 2026**, pas encore vu avec un vrai record. Pour le refaire, dans cet ordre :
 
@@ -54,6 +54,8 @@ L'éditeur de Cloudflare signale une erreur de type sur `URLSearchParams` : elle
    - variable `RECORDS_GROUP` : le code ami d'une personne du groupe. Seuls elle et ses amis acceptés sont annoncés, pas les autres utilisateurs du logiciel.
 
 Pour changer de salon, remplacer le secret. Pour arrêter, l'effacer. Sans ces réglages, tout le reste marche normalement.
+
+**Run postée à la main** (« Post on Discord », depuis la 1.2.0) : mêmes réglages et même groupe, 30 par jour et par compte, une minute entre deux envois de la même run. Elle utilise la table `records`, avec `shared:` devant l'identifiant : aucun changement de base. Un serveur plus ancien répond « Not found. » : il faut y remettre `server/worker.js`.
 
 Le serveur n'annonce pas deux fois la même chasse, ni plus de 30 records par jour et par compte. Il garde chaque annonce 2 jours. Les messages ne peuvent notifier personne.
 

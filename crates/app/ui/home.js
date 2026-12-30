@@ -1,7 +1,7 @@
 // The home page: what happened last, what to hunt next.
 import { ago, count, diff, h, icon, segmentNames, time } from './format.js';
 import { monsterNames, playersText } from './list.js';
-import { OVERLAYS, overlaySwitch } from './options.js';
+import { OVERLAYS, allSwitch, overlaySwitch } from './options.js';
 import { result } from './run.js';
 
 const DAY = 86400000;
@@ -210,7 +210,7 @@ export function homePage({ home, latest, runs, status, open }) {
     h('div', { class: 'home-grid' },
       runs.length > 0 && targets(home.targets, home.progress.length > 0, runs, open),
       h('section', { class: 'home-ready' }, state,
-        h('div', { class: 'home-overlays' }, h('h3', {}, 'Shown on the game'), Object.keys(OVERLAYS).map(overlaySwitch))),
+        h('div', { class: 'home-overlays' }, allSwitch(), Object.keys(OVERLAYS).map(overlaySwitch))),
       runs.length > 0 && [progress(home.progress, runs, open), week(runs)]));
   root.setStatus = (next) => drawStatus(state, next);
   return root;

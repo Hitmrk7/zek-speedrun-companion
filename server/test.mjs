@@ -212,6 +212,41 @@ test('a record is posted once, only for the group, and never twice for the same 
   assert.equal((await kim('PUT', '/records/c', { ...record, quest: '' })).status, 400);
 });
 
+test('a run is posted by hand, only by the group, and a double click posts it once', async () => {
+  const [ana, bob] = [await signIn('Ana', 'PC'), await signIn('Bob', 'PC')];
+  for (const who of [ana, bob]) await who('PUT', '/runs/a', { data: 'AAAA' });
+  await ana('PUT', '/runs/b', { data: 'AAAA' });
+  const splits = [{ name: '50%', time_ms: 60_000 }, { name: 'End', time_ms: 125_340 }];
+  const run = { quest: 'Scorching [Simian]', monsters: 'Ajarakan', weapon: 'Bow', players: 1, result: 'Cleared', time_ms: 125_340, is_pb: true, dps: 1_234, splits };
+  settings.RECORDS_GROUP = (await ana('GET', '/friends')).code;
+  const before = messages.length;
+  assert.equal((await bob('POST', '/shared/a', run)).status, 403);
+  assert.equal((await ana('POST', '/shared/z', run)).status, 404);
+  assert.equal((await ana('POST', '/shared/a', { ...run, splits: null })).status, 400);
+  assert.equal(messages.length, before);
+
+  const both = await Promise.all([ana('POST', '/shared/a', run), ana('POST', '/shared/a', run)]);
+  assert.deepEqual(both.map(({ status }) => status).sort(), [200, 429]);
+  assert.equal(messages.length, before + 1);
+  const { embeds: [embed], allowed_mentions: mentions } = messages.at(-1);
+  assert.deepEqual(mentions, { parse: [] });
+  assert.equal(embed.author.name, 'Ana shared a run');
+  assert.equal(embed.title, 'Scorching \\[Simian\\]');
+  assert.equal(embed.description, '**2:05.3**, PB\n50% **1:00.0** · End **2:05.3**');
+  assert.equal(embed.footer.text, 'Ajarakan, Bow, Solo, 1,234 DPS');
+
+  // Discord en panne : la place est rendue, on peut réessayer tout de suite.
+  const failed = { ...run, result: 'Failed', is_pb: false, dps: null, players: null, splits: [] };
+  messages.status = 500;
+  assert.equal((await ana('POST', '/shared/b', failed)).status, 500);
+  messages.status = 204;
+  assert.equal((await ana('POST', '/shared/b', failed)).posted, true);
+  assert.equal(messages.at(-1).embeds[0].description, '**Failed** after **2:05.3**');
+  // Une run postée à la main peut quand même être annoncée comme record.
+  const record = { quest: run.quest, weapon: 'Bow', players: 1, final_ms: 125_340, previous_ms: 130_000, holder: null };
+  assert.equal((await ana('PUT', '/records/a', record)).posted, true);
+});
+
 test('bad requests are refused', async () => {
   person = 'Dave';
   const code = (await browser()).searchParams.get('code');

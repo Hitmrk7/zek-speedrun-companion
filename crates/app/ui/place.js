@@ -1,4 +1,4 @@
-// Size, place and dragging, shared by the timer, the monster bar and the DPS meter.
+// Size, place, opacity and dragging, shared by all the overlays.
 
 const { invoke } = window.__TAURI__.core;
 // Each overlay only hears its own layout.
@@ -59,5 +59,10 @@ export function placeOverlay(name, width, onMoving) {
     moving = payload === name;
     changed(moving);
   });
+  // The settings of the timer have no prefix.
+  const opacity = name === 'timer' ? 'opacity' : `${name}_opacity`;
+  const applyOpacity = (settings) => { document.documentElement.style.opacity = settings[opacity]; };
+  window.__TAURI__.event.listen('settings', ({ payload }) => applyOpacity(payload));
+  invoke('current_settings').then(applyOpacity);
   invoke('overlay_layout').then((first) => { if (first && !layout) applyLayout(first); });
 }

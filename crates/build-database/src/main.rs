@@ -48,7 +48,13 @@ fn main() -> Result<()> {
     let mappings: Value = serde_json::from_str(&fs::read_to_string(mappings)?)?;
 
     let mut skills = convert(&load(source, "Skill.json")?, skill)?;
-    let mut monsters = convert(&load(source, "Monsters.json")?, monster)?;
+    let species = load(source, "Monsters.json")?;
+    let mut monsters = convert(&species, monster)?;
+    let mut guides = guides(
+        &species,
+        &load(source, "PartNames.json")?,
+        &load(source, "Item.json")?,
+    )?;
     let mut quests = convert(&load(source, "Missions.json")?, quest)?;
     let mut armors = convert(&load(source, "Armor.json")?, armor)?;
     let mut charms = convert(&load(source, "Amulet.json")?, charm)?;
@@ -61,6 +67,7 @@ fn main() -> Result<()> {
     }
     number(&mut skills, &tables, "app.HunterDef.Skill");
     number(&mut monsters, &tables, "app.EnemyDef.ID");
+    number(&mut guides, &tables, "app.EnemyDef.ID");
     number(&mut quests, &tables, "app.MissionIDList.ID");
     number(&mut armors, &tables, "app.ArmorDef.SERIES");
     number(&mut charms, &tables, "app.ArmorDef.AmuletType");
@@ -77,6 +84,7 @@ fn main() -> Result<()> {
     for (name, list) in [
         ("skills", skills),
         ("monsters", monsters),
+        ("monster_guides", guides),
         ("quests", quests),
         ("weapons", weapons),
         ("armors", armors),
@@ -206,6 +214,209 @@ fn monster(value: &Value) -> Result<Value> {
         "base_health": value["base_health"],
         "variants": variants,
     }))
+}
+
+/// Zones de frappe et objets de chaque grand monstre.
+fn guides(species: &[Value], part_names: &[Value], items: &[Value]) -> Result<Vec<Value>> {
+    let parts: HashMap<&str, String> = part_names
+        .iter()
+        .filter_map(|part| Some((part["part"].as_str()?, english(part, "names")?)))
+        .collect();
+    let items: HashMap<i64, String> = items
+        .iter()
+        .filter_map(|item| Some((item["game_id"].as_i64()?, english(item, "names")?)))
+        .collect();
+    species
+        .iter()
+        .filter(|monster| monster["kind"] == "large")
+        .map(|monster| {
+            let drops = |rank| {
+                drops(monster, rank, &parts, &items)
+                    .map_err(|error| format!("objets de {}: {error}", monster["game_id"]))
+            };
+            Ok(json!({
+                "id": monster["game_id"],
+                "hitzones": hitzones(monster, &parts)?,
+                "low": drops("low")?,
+                "high": drops("high")?,
+            }))
+        })
+        .collect()
+}
+
+/// Les dégâts qui passent, en pour cent, dans l'ordre des colonnes à l'écran.
+const DAMAGE: [&str; 8] = [
+    "slash", "blunt", "pierce", "fire", "water", "thunder", "ice", "dragon",
+];
+
+/// Les parties qui prennent les mêmes dégâts sont sur une seule ligne.
+fn hitzones(monster: &Value, names: &HashMap<&str, String>) -> Result<Vec<Value>> {
+    let mut zones: Vec<([i64; 8], Vec<&str>)> = Vec::new();
+    for part in items(monster, "parts")? {
+        let mut shares = [0; 8];
+        for (share, kind) in shares.iter_mut().zip(DAMAGE) {
+            let value = part["multipliers"][kind].as_f64();
+            *share =
+                (value.ok_or_else(|| format!("dégâts absents : {kind}"))? * 100.0).round() as i64;
+        }
+        // Une partie qu'aucune arme n'abîme n'aide personne.
+        if shares[..3] == [0; 3] {
+            continue;
+        }
+        // Certaines parties n'ont pas de nom dans le jeu.
+        let name = part["part"].as_str().and_then(|part| names.get(part));
+        let index = zones.iter().position(|(other, _)| *other == shares);
+        let index = index.unwrap_or_else(|| {
+            zones.push((shares, Vec::new()));
+            zones.len() - 1
+        });
+        zones[index].1.extend(name.map(String::as_str));
+    }
+    // Une partie sans nom ne se montre que si c'est la plus fragile du monstre pour une arme : sinon,
+    // savoir qu'elle existe sans savoir où n'aide pas.
+    let best = |raw: usize| {
+        let named = zones.iter().filter(|(_, names)| !names.is_empty());
+        named.map(|(shares, _)| shares[raw]).max().unwrap_or(0)
+    };
+    let best = [best(0), best(1), best(2)];
+    Ok(zones
+        .iter()
+        .filter(|(shares, names)| !names.is_empty() || (0..3).any(|raw| shares[raw] > best[raw]))
+        .map(|(shares, names)| {
+            let mut zone = Map::new();
+            zone.insert("name".to_owned(), json!(part_list(names)));
+            for (kind, share) in DAMAGE.iter().zip(shares) {
+                zone.insert((*kind).to_owned(), json!(share));
+            }
+            Value::Object(zone)
+        })
+        .collect())
+}
+
+/// « Left Leg » et « Right Leg » donnent « Legs ». `None` : aucune partie n'a de nom.
+fn part_list(names: &[&str]) -> Option<String> {
+    let mut list: Vec<String> = Vec::new();
+    for name in names {
+        // Les huit morceaux du voile d'Uth Duna prennent les mêmes dégâts.
+        let name = name.split(": ").next().unwrap_or(name);
+        let words: Vec<_> = name.split(' ').collect();
+        let side = |word: &&str| ["Left", "Right", "L", "R"].contains(word);
+        let without: Vec<_> = words.iter().filter(|word| !side(word)).copied().collect();
+        let pair = words.len() > without.len()
+            && names
+                .iter()
+                .filter(|other| {
+                    let other: Vec<_> = other.split(' ').filter(|word| !side(word)).collect();
+                    other == without
+                })
+                .count()
+                > 1;
+        let name = match (pair, without.join(" ")) {
+            (true, name) => match name.split_once(" (") {
+                Some((name, state)) => format!("{name}s ({state}"),
+                None => format!("{name}s"),
+            },
+            (false, _) => name.to_owned(),
+        };
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    }
+    (!list.is_empty()).then(|| list.join(", "))
+}
+
+/// Une ligne par objet. Un taux est `[le plus bas, le plus haut]` : les récompenses de quête ont
+/// plusieurs tirages, avec des taux différents, que la source ne sépare pas.
+fn drops(
+    monster: &Value,
+    rank: &str,
+    parts: &HashMap<&str, String>,
+    names: &HashMap<i64, String>,
+) -> Result<Vec<Value>> {
+    let mut list: Vec<(i64, Map<String, Value>)> = Vec::new();
+    for reward in items(monster, "rewards")? {
+        let source = match reward["kind"].as_str().unwrap_or_default() {
+            "target-reward" => "reward",
+            "carve" => "carve",
+            "carve-severed" => "severed",
+            "wound-destroyed" => "wound",
+            "tempered-wound-destroyed" => "tempered_wound",
+            "broken-part" | "broken-fragment" => "broken",
+            // Restes trouvés sur la carte : rien à voir avec la chasse.
+            "carve-rotten" | "carve-rotten-severed" | "carve-crystallized" => continue,
+            other => return Err(format!("origine inconnue : {other}").into()),
+        };
+        if reward["rank"] != rank {
+            continue;
+        }
+        let (Some(item), Some(chance)) = (reward["item_id"].as_i64(), reward["chance"].as_i64())
+        else {
+            return Err("objet ou taux absent".into());
+        };
+        let index = list.iter().position(|(other, _)| *other == item);
+        let index = match index {
+            Some(index) => index,
+            None => {
+                let name = names
+                    .get(&item)
+                    .ok_or_else(|| format!("objet inconnu : {item}"))?;
+                list.push((item, Map::from_iter([("name".to_owned(), json!(name))])));
+                list.len() - 1
+            }
+        };
+        let entry = &mut list[index].1;
+        if source == "broken" {
+            let part = reward["part"].as_str().and_then(|part| parts.get(part));
+            let broken = entry.entry("broken").or_insert_with(|| json!([]));
+            broken
+                .as_array_mut()
+                .ok_or("liste attendue")?
+                .push(json!({"part": part, "chance": chance}));
+            continue;
+        }
+        let chances = entry.entry(source).or_insert_with(|| json!([]));
+        chances
+            .as_array_mut()
+            .ok_or("liste attendue")?
+            .push(json!(chance));
+    }
+    list.into_iter()
+        .map(|(_, mut entry)| {
+            for source in ["reward", "carve", "severed", "wound", "tempered_wound"] {
+                if let Some(chances) = entry.get_mut(source) {
+                    *chances = range(chances);
+                }
+            }
+            if let Some(broken) = entry.get_mut("broken") {
+                *broken = broken_parts(broken);
+            }
+            Ok(Value::Object(entry))
+        })
+        .collect()
+}
+
+/// Un tirage à 100 % est une récompense à part de certaines quêtes : seul, il cacherait les autres.
+fn range(chances: &Value) -> Value {
+    let all: Vec<_> = chances
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_i64)
+        .collect();
+    let usual: Vec<_> = all.iter().copied().filter(|chance| *chance < 100).collect();
+    let shown = if usual.is_empty() { all } else { usual };
+    json!([shown.iter().min(), shown.iter().max()])
+}
+
+/// Les parties à casser pour cet objet, et le taux.
+fn broken_parts(broken: &Value) -> Value {
+    let list = || broken.as_array().into_iter().flatten();
+    let names: Vec<_> = list().filter_map(|part| part["part"].as_str()).collect();
+    let chances: Vec<_> = list().filter_map(|part| part["chance"].as_i64()).collect();
+    json!({
+        "parts": part_list(&names),
+        "chance": [chances.iter().min(), chances.iter().max()],
+    })
 }
 
 fn quest(value: &Value) -> Result<Value> {
@@ -384,6 +595,41 @@ mod tests {
             [json!({"number": 281, "skills": [5590, 7]})]
         );
         assert!(artian_skills(&tables, &mappings, &skills[..1]).is_err());
+    }
+
+    #[test]
+    fn parts_with_the_same_damage_share_a_line() {
+        let names = |list: &[&str]| part_list(list).unwrap_or_default();
+        assert_eq!(names(&["Left Leg", "Torso", "Right Leg"]), "Legs, Torso");
+        assert_eq!(names(&["Front Left Arm", "Front Right Arm"]), "Front Arms");
+        assert_eq!(
+            names(&["L Wingarm (Crystallized)", "R Wingarm (Crystallized)"]),
+            "Wingarms (Crystallized)"
+        );
+        assert_eq!(names(&["Veil: Head (Left)", "Veil: Tail (Left)"]), "Veil");
+        assert_eq!(names(&["Left Wing"]), "Left Wing");
+        assert_eq!(part_list(&[]), None);
+    }
+
+    #[test]
+    fn a_drop_keeps_every_source_and_the_range_of_its_rates() {
+        let monster = json!({"rewards": [
+            {"rank": "high", "kind": "target-reward", "item_id": 1, "chance": 3},
+            {"rank": "high", "kind": "target-reward", "item_id": 1, "chance": 7},
+            {"rank": "high", "kind": "target-reward", "item_id": 1, "chance": 100},
+            {"rank": "high", "kind": "broken-part", "part": "head", "item_id": 1, "chance": 100},
+            {"rank": "high", "kind": "carve-rotten", "item_id": 1, "chance": 40},
+            {"rank": "low", "kind": "carve", "item_id": 1, "chance": 11},
+        ]});
+        let parts = HashMap::from([("head", "Head".to_owned())]);
+        let items = HashMap::from([(1, "Gem".to_owned())]);
+        assert_eq!(
+            drops(&monster, "high", &parts, &items).unwrap(),
+            [
+                json!({"name": "Gem", "reward": [3, 7], "broken": {"parts": "Head", "chance": [100, 100]}})
+            ]
+        );
+        assert!(drops(&monster, "low", &parts, &HashMap::new()).is_err());
     }
 
     #[test]

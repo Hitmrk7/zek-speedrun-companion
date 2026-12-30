@@ -4,8 +4,19 @@
 
 Le logiciel s'installe avec `Hunting-Companion-…-setup.exe` et s'ouvre depuis le bureau ou le menu Démarrer. Laisse-le ouvert pendant que tu joues : il enregistre les runs tout seul. Fermer sa fenêtre ferme aussi l'overlay et arrête l'enregistrement.
 
+- **Avec le jeu** : quand Wilds se lance, le logiciel s'ouvre réduit dans la barre des tâches, sans prendre le clavier. S'il est déjà ouvert, rien ne bouge. Si tu le fermes pendant que tu joues, il reste fermé jusqu'au prochain lancement du jeu.
+- **« Launch Wilds »**, au-dessus de « Options » : lance le jeu avec Steam. Caché quand le jeu est ouvert.
+
 - Un seul programme enregistre à la fois : ferme `read-test` avant.
 - L'animation d'ouverture se passe avec un clic, Échap ou Espace.
+
+### Comment il s'ouvre avec le jeu
+
+Dans `launch.rs`. Un veilleur, le même programme avec `--watch` et sans fenêtre, démarre avec Windows (clé `Run` de l'utilisateur, au nom de « Hunting Companion »). Il cherche `MonsterHunterWilds.exe` dans la liste des programmes toutes les 2 secondes, sans ouvrir le jeu, et lance le logiciel avec `--with-game`.
+
+- La case « Open the app when Wilds starts » (cochée au départ) enlève la clé : le veilleur le voit et s'arrête.
+- L'installateur et le désinstalleur enlèvent aussi la clé et attendent 3 secondes, sinon le veilleur bloquerait le remplacement du programme (`installer.nsh`).
+- Une version d'essai ne s'inscrit jamais : il faut un `uninstall.exe` à côté du programme.
 
 ## Mises à jour
 
@@ -20,9 +31,10 @@ Le logiciel s'installe avec `Hunting-Companion-…-setup.exe` et s'ouvre depuis 
   - *PBs to beat* : jusqu'à trois PB, ceux où refaire ses meilleurs segments ferait gagner le plus, avec le segment à travailler. Un gain de moins d'une seconde n'est pas proposé.
   - *Progress* : les 40 dernières runs réussies de la catégorie la plus jouée. En or, celles qui étaient un nouveau PB.
   - *Last 7 days* : runs, nouveaux PB et temps en quête, aujourd'hui compris. Une première run réussie compte comme un nouveau PB.
-  - *Shown on the game* : les mêmes cases que dans « Options ».
+  - *Show overlays on the game* : les mêmes cases que dans « Options ».
 - **Liste** : à gauche, les monstres ou les quêtes déjà joués. En haut, les filtres par arme, nombre de joueurs et résultat. Un clic sur un titre de colonne trie, un second clic inverse.
 - **Fiche** : un clic sur une run montre le temps et les paliers au milieu, puis la liste de l'équipement avec les jewels, et une note enregistrée automatiquement. En haut à droite, « Your average DPS » et les dégâts totaux ; dans le tableau des paliers, « Segment DPS ». L'effet d'un jewel ou les skills d'une pièce s'affichent au passage de la souris. L'écart par segment et les skills actifs sont dans deux parties à déplier.
+- **Post on Discord** : sous le temps, sur ses propres runs, quel que soit le résultat. Poste la run sur le salon du groupe : temps, paliers, monstres, arme, nombre de joueurs et DPS. Il faut un compte, faire partie du groupe du salon, et que la run soit déjà sur le serveur. La même run peut être repostée après une minute.
 - **Your average DPS** : seulement le joueur local, du premier coup à la mort ou la capture du dernier monstre. Le DPS meter compte aussi l'écran de fin : son chiffre peut finir un peu plus bas. Lu même si le DPS meter est décoché. Les runs d'avant cet ajout n'en ont pas.
 - **Segment DPS** : dégâts par seconde depuis le palier d'avant, donc 100 à 75 % sur la première ligne, comptés depuis le premier coup. Un tiret si le segment dure moins d'une seconde ou si les dégâts n'ont pas pu être lus autour du palier. Avec plusieurs monstres, tous les dégâts du moment comptent, pas seulement ceux sur ce monstre.
 - **Emplacements vides** : non affichés. La lecture ne fait pas la différence entre un emplacement vide et une pièce qui n'en a pas.
@@ -73,18 +85,19 @@ Le groupe, c'est l'utilisateur et ses amis.
 - **Record** : une réussite plus rapide que toutes les autres du groupe, pour la même quête, les mêmes monstres et le même nombre de joueurs, toutes armes confondues. Il faut un temps à battre : une première réussite n'est pas annoncée.
 - **Même chasse à plusieurs** : des membres du groupe dans la même quête ne se battent pas l'un l'autre, et il n'y a qu'une notification.
 - **Dans le logiciel** : une carte en bas à droite, jusqu'à ce qu'on la ferme. Un clic ouvre la run.
-- **Sur le jeu** : 8 secondes à la place du chrono, avec sa taille et sa position, même s'il est décoché. Jamais pendant une quête ni pendant l'affichage du résultat, et rien si le jeu est fermé.
+- **Sur le jeu** : 8 secondes à la place du chrono, avec sa taille et sa position, même s'il est décoché, sauf si tous les éléments sont cachés. Jamais pendant une quête ni pendant l'affichage du résultat, et rien si le jeu est fermé.
 - **Délai** : les runs des amis arrivent toutes les 2 minutes. Un record de plus de 7 jours n'est plus annoncé, ni les anciennes runs d'un nouvel ami.
 - **Discord** : le logiciel qui a fait le record prévient le serveur, qui écrit sur le salon (réglages dans `serveur.md`). Sans Internet, il réessaie pendant 24 heures.
 - **Options** : « Show new group records » et « Post my records on Discord ».
 
-Dans `records.rs` et `ui/notices.js`.
+Dans `records.rs` et `ui/notices.js`. Le bouton « Post on Discord » d'une run est au même endroit, et n'a pas besoin d'un record.
 
 ## Overlay
 
 - C'est une fenêtre Windows posée au-dessus du jeu. Rien n'est ajouté dans le jeu.
 - Il apparaît au départ d'une quête et reste 30 secondes après la fin.
-- « Options » contient une case par élément : chrono, barre de vie et DPS meter. Chacun a sa taille et sa position. Décoché, il ne s'affiche jamais. Le mode compact du chrono est au même endroit.
+- « Options » contient une case par élément : chrono, barre de vie, DPS meter, hitzones et drops. Chacun a sa taille, son opacité (20 à 100 %) et sa position. Décoché, il ne s'affiche jamais. Le mode compact du chrono est au même endroit.
+- **« Show overlays on the game »** : décochée, rien ne s'affiche sur le jeu, notifications de records comprises. Chaque élément garde sa case pour plus tard, et les runs s'enregistrent comme d'habitude.
 - En vert ou rouge : l'écart au dernier palier. Si le PB aurait déjà franchi le palier suivant, le retard s'affiche sans attendre.
 - Plusieurs monstres : les paliers sont ceux du premier encore vivant.
 - « Proof of a Hero » : une ligne par monstre, avec le chrono de la quête à sa mort et le DPS du joueur depuis la mort d'avant. Les monstres présents sont en rouge.
@@ -117,13 +130,27 @@ Même thème HunterPie que la barre de vie, et mêmes réglages : 360 pixels de 
 
 Lecture dans `crates/game-reader/src/party.rs`, calculs dans `crates/app/src/meter.rs`.
 
+## Hitzones et drops
+
+Deux éléments à cocher soi-même. Les chiffres viennent de la base (`base-de-donnees.md`), pas du jeu.
+
+- **Quel monstre** : celui verrouillé avec la caméra. Sans verrouillage, le dernier montré tant qu'il est vivant, sinon une cible de la quête. Hors quête, il faut verrouiller.
+- **Hitzones** : de la partie la plus fragile à la plus résistante. Le classement suit les dégâts bruts de l'arme en main (`Slash`, `Blunt` pour marteau et corne de chasse, `Pierce` pour arc et fusarbalètes), puis le meilleur élément. En orange : 45 et plus, là où « Weakness Exploit » marche. En couleur : le meilleur élément de chaque partie.
+- **« Unnamed part »** : le jeu ne donne pas de nom à cette partie. Elle n'est montrée que si elle est plus fragile que toutes les autres (Gogmazios et Lagiacrus).
+- **Drops** : l'objet le plus rare en premier. `Reward` : fin de quête, `Carve` : dépeçage, `Severed` : queue ou membre coupé, `Wound` : plaie détruite, `Break` : partie cassée.
+- **Une fourchette, comme 3–7 %** : la fin de quête fait plusieurs tirages avec des taux différents, que la source ne sépare pas. Un tirage garanti à 100 % n'est pas montré quand il y en a d'autres.
+- **Rang** : supérieur à partir de 4 étoiles, pour un monstre tempéré, ou sans quête. Les objets des plaies tempérées ne s'affichent que pour un monstre tempéré.
+- **Pas montrés** : les restes trouvés sur la carte et les récompenses propres à une quête, comme les tickets.
+
+Dans `crates/app/src/guide.rs`, `ui/hitzones.js` et `ui/drops.js`.
+
 ## Écrans
 
 Le visuel vient du logo et de l'animation d'ouverture : encre noire, blanc cassé, une touche de rouge, formes en biais. Sur la fiche d'une run, « Back », la touche Échap ou le bouton retour de la souris ramènent à la liste.
 
-L'overlay, la barre de vie, le DPS meter et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille s'ajoute à cette adaptation.
+Les éléments posés sur le jeu et la fenêtre principale s'adaptent au 1080p, au 1440p et au 4K. Le réglage de taille s'ajoute à cette adaptation.
 
-Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. Le chrono, la barre de vie et le DPS meter gardent alors leur taille et leur place, le reste de leur fenêtre est transparent. Pour les déplacer : « Move » dans « Options », puis glisse à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
+Sur une console portable (MSI Claw et autres), Windows peut étirer toutes les fenêtres sur l'écran entier. Les éléments posés sur le jeu gardent alors leur taille et leur place, le reste de leur fenêtre est transparent. Pour les déplacer : « Move » dans « Options », puis glisse à la souris ou au doigt ; quand sa fenêtre est étirée, le lâcher termine le déplacement.
 
 ## Où sont les données
 
@@ -143,10 +170,11 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, `gogmazios` pour un monstre à phases, ou `hero` pour quatre monstres dont deux à la fois). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
-## État au 30 décembre 2026 (1.1.1)
+## État au 30 décembre 2026 (1.2.0)
 
 - **Vérifié avec de vraies chasses** : 10 runs enregistrées, seul et à quatre, réussies, échouées, abandonnées et interrompues, dont deux « Proof of a Hero », une ratée et une réussie à quatre avec les quatre monstres. Pour Gogmazios, les temps par phase et la fin manquante ont été retrouvés dans ces journaux.
 - **Testé avec une fausse chasse** : liste, filtres, tri, fiche, comparaison, note, overlay dans ses quatre couleurs, mode compact, déplacement, réouverture. L'overlay laisse passer la souris et ne prend pas le clavier.
 - **Barre de vie** : comparée à un aperçu dessiné par le vrai HunterPie avec le même thème, et testée avec une fausse chasse, avec et sans les parties. **Pas encore testée en jeu** : endurance, rage, capture, taille, altérations, parties et ciblage sont lus comme HunterPie, mais n'ont pas été comparés à lui.
 - **Records du groupe** : testés avec un serveur local, un faux Discord et une fausse chasse. Pas encore avec le vrai salon, ni par-dessus le jeu.
+- **Nouveautés de la 1.2.0** : opacités, case générale, hitzones, drops et « Post on Discord » testés avec une fausse chasse, un serveur local et un faux Discord. Ouverture avec le jeu testée avec un faux programme du même nom. Serveur mis à jour en ligne le même jour. **Confirmé par l'utilisateur** après installation : tout fonctionne. Les hitzones et les taux n'ont pas été comparés au guide du chasseur.
 - **Pas encore vérifié en jeu** : l'overlay au-dessus du jeu, dont les phases de Gogmazios en direct ; les paliers et le DPS de « Proof of a Hero » dans l'overlay (recalculés après coup sur la vraie chasse) ; le DPS par segment, à comparer au DPS meter.

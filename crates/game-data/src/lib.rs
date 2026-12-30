@@ -89,6 +89,94 @@ impl MonsterTraits {
     }
 }
 
+/// Ce qui passe de chaque sorte de dégâts sur une ou plusieurs parties, en pour cent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hitzone {
+    /// `None` : partie sans nom dans le jeu.
+    pub name: Option<String>,
+    pub slash: u8,
+    pub blunt: u8,
+    pub pierce: u8,
+    pub fire: u8,
+    pub water: u8,
+    pub thunder: u8,
+    pub ice: u8,
+    pub dragon: u8,
+}
+
+impl Hitzone {
+    pub fn elements(&self) -> [u8; 5] {
+        [self.fire, self.water, self.thunder, self.ice, self.dragon]
+    }
+}
+
+/// Le taux le plus bas et le plus haut, en pour cent.
+type Rate = [u8; 2];
+
+/// D'où vient un objet, et avec quel taux.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drop {
+    pub name: String,
+    /// Récompenses de fin de quête.
+    pub reward: Option<Rate>,
+    pub carve: Option<Rate>,
+    /// Sur la queue ou le membre coupé.
+    pub severed: Option<Rate>,
+    /// En détruisant une plaie.
+    pub wound: Option<Rate>,
+    /// Pareil, seulement sur un monstre alpha ou tempéré.
+    pub tempered_wound: Option<Rate>,
+    pub broken: Option<Broken>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Broken {
+    /// Les parties à casser. `None` : sans nom dans le jeu.
+    pub parts: Option<String>,
+    pub chance: Rate,
+}
+
+impl Drop {
+    fn rates(&self) -> impl Iterator<Item = Rate> {
+        let all = [self.reward, self.carve, self.severed, self.wound];
+        let broken = self.broken.as_ref().map(|broken| broken.chance);
+        all.into_iter()
+            .chain([self.tempered_wound, broken])
+            .flatten()
+    }
+
+    pub fn has_source(&self) -> bool {
+        self.rates().next().is_some()
+    }
+
+    /// Le meilleur taux sans viser une partie. Un objet qu'on n'a qu'en la cassant vient en dernier.
+    pub fn best_rate(&self) -> u8 {
+        let all = [self.reward, self.carve, self.wound, self.tempered_wound];
+        let best = all.into_iter().flatten().map(|[_, most]| most).max();
+        best.or(self.severed.map(|[_, most]| most)).unwrap_or(100)
+    }
+}
+
+/// Hitzones et objets d'un grand monstre.
+#[derive(Debug, Deserialize)]
+pub struct MonsterGuide {
+    number: i32,
+    pub hitzones: Vec<Hitzone>,
+    low: Vec<Drop>,
+    high: Vec<Drop>,
+}
+
+impl MonsterGuide {
+    /// Les objets de ce rang et son nom. Certains monstres n'existent que dans l'autre.
+    pub fn drops(&self, high: bool) -> (Vec<Drop>, &'static str) {
+        if self.low.is_empty() || (high && !self.high.is_empty()) {
+            (self.high.clone(), "High rank")
+        } else {
+            (self.low.clone(), "Low rank")
+        }
+    }
+}
+
 /// Chasseur de soutien.
 #[derive(Debug, Deserialize)]
 struct Npc {
@@ -185,6 +273,7 @@ pub struct Database {
     skills: Vec<Skill>,
     monsters: Vec<Monster>,
     traits: Vec<MonsterTraits>,
+    guides: Vec<MonsterGuide>,
     ailments: Vec<AilmentData>,
     npcs: Vec<Npc>,
     quests: Vec<Quest>,
@@ -282,6 +371,7 @@ impl Database {
             skills: table!("skills")?,
             monsters: table!("monsters")?,
             traits: table!("monster_traits")?,
+            guides: table!("monster_guides")?,
             ailments: table!("ailments")?,
             npcs: table!("npcs")?,
             quests: table!("quests")?,
@@ -356,6 +446,11 @@ impl Database {
 
     pub fn monster_traits(&self, number: i32) -> Option<&MonsterTraits> {
         self.traits.iter().find(|it| it.number == number)
+    }
+
+    /// `None` pour un petit monstre.
+    pub fn monster_guide(&self, number: i32) -> Option<&MonsterGuide> {
+        self.guides.iter().find(|it| it.number == number)
     }
 
     /// Nom et couleur d'une altération.

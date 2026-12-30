@@ -13,7 +13,31 @@
   ${EndIf}
 !macroend
 
+; Le veilleur (`--watch`, voir `launch.rs`) est ce même programme : ouvert, il bloquerait le
+; remplacement du fichier. Il s'arrête de lui-même quand Windows ne le lance plus.
+!define WATCH_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+Var Watcher
+
+!macro STOP_WATCHER
+  ReadRegStr $Watcher HKCU "${WATCH_KEY}" "${PRODUCTNAME}"
+  ${If} $Watcher != ""
+    DeleteRegValue HKCU "${WATCH_KEY}" "${PRODUCTNAME}"
+    Sleep 3000
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro STOP_WATCHER
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro STOP_WATCHER
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  ${If} $Watcher != ""
+    WriteRegStr HKCU "${WATCH_KEY}" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --watch'
+  ${EndIf}
   ReadRegStr $R0 HKCU "${OLD_KEY}" "UninstallString"
   ${If} $R0 != ""
     !insertmacro RENAME_SHORTCUT "$SMPROGRAMS"
