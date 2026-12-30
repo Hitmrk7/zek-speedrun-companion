@@ -359,7 +359,37 @@ async function notPosted(env, user, id, status) {
 
 const hasRun = (env, user, run) => env.DB.prepare('SELECT 1 FROM runs WHERE user_id = ? AND id = ?').bind(user, run).first();
 const playersText = (players) => (players === 1 ? 'Solo' : `${players} players`);
-const signature = (me, words) => ({ name: `${me.name} ${words}`, ...(me.avatar && { icon_url: me.avatar }) });
+
+const GOLD = 0xffcf5c;
+const RED = 0xff513b;
+const GREY = 0x66707c;
+
+/** La personne en haut du message, sa photo à droite. */
+const signature = (me, words) => ({ author: { name: `${me.name} ${words}` }, ...(me.avatar && { thumbnail: { url: me.avatar } }) });
+
+/** Des cases côte à côte sous le message, sans celles qui sont vides. */
+const fields = (cells) => cells.filter(([, value]) => value).map(([name, value]) => ({ name, value, inline: true }));
+const weaponText = (weapon) => weapon && `${/^Bow$|Bowgun/.test(weapon) ? '🏹' : '⚔️'} ${plain(weapon)}`;
+const teamText = (players) => players && `${players === 1 ? '👤' : '👥'} ${playersText(players)}`;
+
+const BAR = 10;
+/** Un palier par ligne, avec une barre qui se remplit jusqu'à la fin. Assez étroit pour un téléphone. */
+function splitTable(splits) {
+  if (!splits.length) return null;
+  const end = Math.max(1, ...splits.map(({ time }) => time));
+  // Dans un bloc de code, seul l'accent grave compte.
+  const names = splits.map(({ name }) => {
+    const letters = [...name.replace(/[`\s]+/g, ' ').trim()];
+    return letters.length > 14 ? `${letters.slice(0, 13).join('')}…` : letters.join('');
+  });
+  const width = Math.max(...names.map((name) => [...name].length));
+  const lines = splits.map(({ time }, index) => {
+    const full = Math.round((time / end) * BAR);
+    const space = ' '.repeat(width - [...names[index]].length);
+    return `${names[index]}${space} ${'█'.repeat(full)}${'░'.repeat(BAR - full)} ${clock(time).padStart(7)}`;
+  });
+  return `\`\`\`\n${lines.join('\n')}\n\`\`\``;
+}
 
 /** Annonce un record sur Discord. Des amis dans la même chasse ne l'annoncent qu'une fois. */
 async function postRecord(request, env, run, { user_id: user }) {
@@ -385,11 +415,11 @@ async function postRecord(request, env, run, { user_id: user }) {
   if (!results.length) return json({ posted: false });
   const [me, other] = [await profile(env, user), holder && await profile(env, holder)];
   const status = await announce(env, {
-    color: 0xffcf5c,
-    author: signature(me, 'beat the record'),
-    title: plain(quest),
-    description: `**${clock(final)}**, ${gain(previous - final)} faster than ${other ? plain(other.name) : 'before'}`,
-    footer: { text: [weapon, playersText(players)].filter(Boolean).join(', ') },
+    color: GOLD,
+    ...signature(me, 'beat the record'),
+    title: `🏆 ${plain(quest)}`,
+    description: `# ${clock(final)}\n**${gain(previous - final)} faster** than ${other ? plain(other.name) : 'before'}`,
+    fields: fields([['Old record', `~~${clock(previous)}~~`], ['Weapon', weaponText(weapon)], ['Team', teamText(players)]]),
   });
   if (status >= 200 && status < 300) return json({ posted: true });
   return notPosted(env, user, run, status);
@@ -407,7 +437,7 @@ async function shareRun(request, env, run, { user_id: user }) {
   const time = optional(body.time_ms, (value) => whole(value, 1, DAY));
   const dps = optional(body.dps, (value) => whole(value, 0, 1_000_000));
   if (!Array.isArray(body.splits) || body.splits.length > 12) throw new Refused(400, 'Invalid request.');
-  const splits = body.splits.map((split) => `${plain(text(split?.name, 60))} **${clock(whole(split?.time_ms, 0, DAY))}**`);
+  const splits = body.splits.map((split) => ({ name: text(split?.name, 60), time: whole(split?.time_ms, 0, DAY) }));
   if (!env.DISCORD_WEBHOOK || !await inGroup(env, user)) throw new Refused(403, 'Only the group of the Discord channel can post there.');
   if (!await hasRun(env, user, run)) throw new Refused(404, 'This run is not on the server yet. Try again in a moment.');
   const now = Date.now();
@@ -421,16 +451,24 @@ async function shareRun(request, env, run, { user_id: user }) {
   ]);
   if (!results.length) throw new Refused(429, 'This run was just posted, or you posted too many runs today.');
   const cleared = result === 'Cleared';
-  const shown = time == null ? null : `**${clock(time)}**`;
+  const best = cleared && body.is_pb === true;
+  const shown = time == null ? null : clock(time);
   const status = await announce(env, {
-    color: cleared ? 0xff513b : 0x66707c,
-    author: signature(await profile(env, user), 'shared a run'),
-    title: plain(quest),
+    color: best ? GOLD : cleared ? RED : GREY,
+    ...signature(await profile(env, user), 'shared a run'),
+    title: `${best ? '🏅' : cleared ? '✅' : '💀'} ${plain(quest)}`,
     description: [
-      cleared ? [shown ?? '**Cleared**', body.is_pb === true && 'PB'].filter(Boolean).join(', ') : [`**${plain(result)}**`, shown && `after ${shown}`].filter(Boolean).join(' '),
-      splits.join(' · '),
+      `# ${cleared && shown ? shown : plain(result)}`,
+      best && '**Personal best**',
+      !cleared && shown && `after **${shown}**`,
+      splitTable(splits),
     ].filter(Boolean).join('\n'),
-    footer: { text: [monsters !== quest && monsters, weapon, players && playersText(players), dps && `${dps.toLocaleString('en-US')} DPS`].filter(Boolean).join(', ') },
+    fields: fields([
+      ['Monsters', monsters !== quest && monsters && plain(monsters)],
+      ['Weapon', weaponText(weapon)],
+      ['Team', teamText(players)],
+      ['DPS', dps && `💥 ${dps.toLocaleString('en-US')}`],
+    ]),
   });
   if (status >= 200 && status < 300) return json({ posted: true });
   return notPosted(env, user, id, status);

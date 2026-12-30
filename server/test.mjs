@@ -184,11 +184,12 @@ test('a record is posted once, only for the group, and never twice for the same 
 
   assert.deepEqual(await kim('PUT', '/records/a', record), { status: 200, posted: true });
   const [{ embeds: [embed], allowed_mentions: mentions }] = messages;
+  const cells = ({ fields }) => fields.map(({ name, value }) => `${name}: ${value}`);
   assert.deepEqual(mentions, { parse: [] });
   assert.equal(embed.author.name, 'Kim beat the record');
-  assert.equal(embed.title, 'Proof of a Hero');
-  assert.equal(embed.description, '**46:04.0**, 1:12.3 faster than \\*Leo\\*');
-  assert.equal(embed.footer.text, 'Bow, 4 players');
+  assert.equal(embed.title, '🏆 Proof of a Hero');
+  assert.equal(embed.description, '# 46:04.0\n**1:12.3 faster** than \\*Leo\\*');
+  assert.deepEqual(cells(embed), ['Old record: ~~47:16.4~~', 'Weapon: 🏹 Bow', 'Team: 👥 4 players']);
   // La même run, puis Leo dans la même chasse.
   assert.equal((await kim('PUT', '/records/a', record)).posted, false);
   assert.equal((await leo('PUT', '/records/a', { ...record, final_ms: 2_764_500, holder: null })).posted, false);
@@ -202,9 +203,9 @@ test('a record is posted once, only for the group, and never twice for the same 
   assert.equal((await leo('PUT', '/records/b', solo)).status, 502);
   messages.status = 204;
   assert.equal((await leo('PUT', '/records/b', solo)).posted, true);
-  assert.match(messages.at(-1).embeds[0].description, /faster than before$/);
+  assert.match(messages.at(-1).embeds[0].description, /faster\*\* than before$/);
   await kim('PUT', '/records/b', { ...solo, final_ms: solo.previous_ms - 4_250 });
-  assert.match(messages.at(-1).embeds[0].description, /, 4\.2 s faster/);
+  assert.match(messages.at(-1).embeds[0].description, /\*\*4\.2 s faster/);
 
   assert.equal((await kim('PUT', '/records/z', record)).status, 404);
   assert.equal((await kim('PUT', '/records/c', { ...record, holder: 'nobody' })).status, 403);
@@ -231,9 +232,9 @@ test('a run is posted by hand, only by the group, and a double click posts it on
   const { embeds: [embed], allowed_mentions: mentions } = messages.at(-1);
   assert.deepEqual(mentions, { parse: [] });
   assert.equal(embed.author.name, 'Ana shared a run');
-  assert.equal(embed.title, 'Scorching \\[Simian\\]');
-  assert.equal(embed.description, '**2:05.3**, PB\n50% **1:00.0** · End **2:05.3**');
-  assert.equal(embed.footer.text, 'Ajarakan, Bow, Solo, 1,234 DPS');
+  assert.equal(embed.title, '🏅 Scorching \\[Simian\\]');
+  assert.equal(embed.description, '# 2:05.3\n**Personal best**\n```\n50% █████░░░░░  1:00.0\nEnd ██████████  2:05.3\n```');
+  assert.deepEqual(embed.fields.map(({ name, value }) => `${name}: ${value}`), ['Monsters: Ajarakan', 'Weapon: 🏹 Bow', 'Team: 👤 Solo', 'DPS: 💥 1,234']);
 
   // Discord en panne : la place est rendue, on peut réessayer tout de suite.
   const failed = { ...run, result: 'Failed', is_pb: false, dps: null, players: null, splits: [] };
@@ -241,7 +242,11 @@ test('a run is posted by hand, only by the group, and a double click posts it on
   assert.equal((await ana('POST', '/shared/b', failed)).status, 500);
   messages.status = 204;
   assert.equal((await ana('POST', '/shared/b', failed)).posted, true);
-  assert.equal(messages.at(-1).embeds[0].description, '**Failed** after **2:05.3**');
+  assert.equal(messages.at(-1).embeds[0].description, '# Failed\nafter **2:05.3**');
+  // Un nom ne peut pas sortir du tableau des paliers.
+  await ana('PUT', '/runs/c', { data: 'AAAA' });
+  await ana('POST', '/shared/c', { ...run, splits: [{ name: '```\n# Arch-tempered Rey Dau', time_ms: 0 }] });
+  assert.match(messages.at(-1).embeds[0].description, /```\n# Arch-temper… ░{10}  0:00\.0\n```$/);
   // Une run postée à la main peut quand même être annoncée comme record.
   const record = { quest: run.quest, weapon: 'Bow', players: 1, final_ms: 125_340, previous_ms: 130_000, holder: null };
   assert.equal((await ana('PUT', '/records/a', record)).posted, true);

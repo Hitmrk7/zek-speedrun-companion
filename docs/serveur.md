@@ -57,6 +57,8 @@ Pour changer de salon, remplacer le secret. Pour arrêter, l'effacer. Sans ces r
 
 **Run postée à la main** (« Post on Discord », depuis la 1.2.0) : mêmes réglages et même groupe, 30 par jour et par compte, une minute entre deux envois de la même run. Elle utilise la table `records`, avec `shared:` devant l'identifiant : aucun changement de base. Un serveur plus ancien répond « Not found. » : il faut y remettre `server/worker.js`.
 
+**Forme du message** : tout est écrit par `server/worker.js`, donc la changer ne demande pas de nouvelle version du logiciel. Le temps en grand, la photo Discord de la personne, puis l'arme, l'équipe et l'ancien record ou le DPS. Une run postée à la main montre aussi ses paliers en barres. Or pour un record ou un PB, rouge pour une réussite, gris pour un échec.
+
 Le serveur n'annonce pas deux fois la même chasse, ni plus de 30 records par jour et par compte. Il garde chaque annonce 2 jours. Les messages ne peuvent notifier personne.
 
 ## Limites
