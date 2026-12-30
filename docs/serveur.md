@@ -1,8 +1,14 @@
 # Le serveur des comptes
 
-**État : en ligne depuis le 29 décembre 2026.** `https://zek-companion.galadeuxfois.workers.dev`
+**État : en ligne depuis le 30 décembre 2026**, sur le compte Cloudflare de l'utilisateur (zekk9). `https://zek-companion.hunting-companion.workers.dev`
 
-Vérifié en ligne : la page, la lecture de la base, le renvoi vers Discord, le refus d'une fausse clé. Vérifié par l'utilisateur le même jour, avec la version d'essai 0.5.0 : vraie connexion Discord et synchronisation entre son PC et sa MSI Claw.
+Vérifié en ligne le même jour : vraie connexion Discord avec la version d'essai 1.1.1, et 16 runs reçues. Pas encore vérifié : deux appareils, les amis et un vrai message de record sur ce serveur.
+
+## Ancien serveur
+
+`https://zek-companion.galadeuxfois.workers.dev`, chez un ami de l'utilisateur, sert aux versions 1.1.0 et plus anciennes. Il doit rester en marche jusqu'à ce que tout le monde soit passé à la 1.1.1.
+
+Les deux serveurs ne se parlent pas. Après la mise à jour, il faut se reconnecter une fois : le logiciel renvoie alors les runs et les notes de l'appareil. Les amis sont à rajouter, avec de nouveaux codes.
 
 ## Fichiers
 
@@ -26,18 +32,16 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 6. **Logiciel** : mettre l'adresse du serveur, sans barre à la fin, dans `SERVER` (`crates/app/src/account.rs`).
 7. Tester sur deux vrais appareils avant de publier.
 
-## Mettre à jour pour les amis
+## Mettre à jour
 
-**Fait en ligne le 29 décembre 2026**, par l'utilisateur. Vérifié : nouvelle page « What is kept », renvoi vers Discord, refus d'une fausse clé. La page d'accueil porte aussi le nom « Hunting Companion » depuis le même jour. Les étapes, dans cet ordre :
-
-1. Dans « Console » de la base D1, recoller `server/schema.sql` et exécuter, **sans les commentaires** : la console met tout sur une ligne, et le premier `--` annule la suite. Il ajoute les tables `friend_codes` et `friends` sans toucher aux autres.
+1. Si `server/schema.sql` a changé : dans « Console » de la base D1, le recoller et exécuter, **sans les commentaires**. La console met tout sur une ligne, et le premier `--` annule la suite. Les tables qui existent ne sont pas touchées.
 2. Remplacer le code du serveur par `server/worker.js` et déployer.
 
-Les logiciels déjà installés continuent de marcher. Sans cette mise à jour, « Friends » et « Leaderboard » affichent une erreur.
+L'éditeur de Cloudflare signale une erreur de type sur `URLSearchParams` : elle n'empêche rien.
 
 ## Annoncer les records sur Discord
 
-**Pas encore fait en ligne.** Dans cet ordre :
+**Réglé en ligne le 30 décembre 2026**, pas encore vu avec un vrai record. Pour le refaire, dans cet ordre :
 
 1. **Lien du salon** (webhook), par quelqu'un qui gère le serveur Discord : réglages du salon, « Intégrations », « Webhooks », « Nouveau webhook », puis « Copier l'URL du webhook ». Ce lien permet d'écrire dans le salon : il ne va que chez Cloudflare, jamais dans le projet.
 2. **Base** : dans « Console » de la base D1, exécuter cette ligne :

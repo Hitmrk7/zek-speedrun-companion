@@ -33,7 +33,7 @@ use crate::sync::{Failure, Known, KnownNote, Profile, Server, User, is_run_id};
 use crate::{App, lock, wide};
 
 /// Adresse du serveur, sans barre à la fin. Vide : la page dit que les comptes ne sont pas ouverts.
-const SERVER: &str = "https://zek-companion.galadeuxfois.workers.dev";
+const SERVER: &str = "https://zek-companion.hunting-companion.workers.dev";
 const ACCOUNT: &str = "account.json";
 const KNOWN: &str = "sync.json";
 

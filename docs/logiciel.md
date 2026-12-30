@@ -143,7 +143,7 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, `gogmazios` pour un monstre à phases, ou `hero` pour quatre monstres dont deux à la fois). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
-## État au 30 décembre 2026 (1.1.0)
+## État au 30 décembre 2026 (1.1.1)
 
 - **Vérifié avec de vraies chasses** : 10 runs enregistrées, seul et à quatre, réussies, échouées, abandonnées et interrompues, dont deux « Proof of a Hero », une ratée et une réussie à quatre avec les quatre monstres. Pour Gogmazios, les temps par phase et la fin manquante ont été retrouvés dans ces journaux.
 - **Testé avec une fausse chasse** : liste, filtres, tri, fiche, comparaison, note, overlay dans ses quatre couleurs, mode compact, déplacement, réouverture. L'overlay laisse passer la souris et ne prend pas le clavier.
