@@ -46,8 +46,12 @@ function build([name, { scale, extra }]) {
         h('input', { id: `set-${extra[0]}`, type: 'checkbox', onchange: ({ target }) => save({ [extra[0]]: target.checked }) }), extra[1])));
 }
 
+/** Settings that belong to no overlay. */
+const OTHERS = ['notices', 'discord'];
+
 function showSettings(next) {
   settings = next;
+  for (const name of OTHERS) $(`set-${name}`).checked = settings[name];
   for (const [name, { shown, scale, extra }] of Object.entries(OVERLAYS)) {
     for (const box of document.querySelectorAll(`[data-overlay=${name}]`)) box.checked = settings[shown];
     for (const part of ['more', 'place']) $(`${part}-${name}`).hidden = !settings[shown];
@@ -83,6 +87,7 @@ export function setupOverlays(onError) {
   showError = onError;
   $('overlays').append(...Object.entries(OVERLAYS).map(build));
   $('options-button').addEventListener('click', () => ($('options-panel').hidden ? openOptions() : closeOptions()));
+  for (const name of OTHERS) $(`set-${name}`).addEventListener('change', ({ target }) => save({ [name]: target.checked }));
   listen('settings', ({ payload }) => showSettings(payload));
   listen('moving', ({ payload }) => showMoving(payload));
   invoke('current_settings').then(showSettings, showError);

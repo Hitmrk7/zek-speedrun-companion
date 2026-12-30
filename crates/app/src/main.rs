@@ -9,6 +9,7 @@ mod home;
 mod meter;
 mod overlay;
 mod recorder;
+mod records;
 #[cfg(debug_assertions)]
 mod simulation;
 mod store;
@@ -28,6 +29,7 @@ use account::Account;
 use game_data::Database;
 use game_reader::{Journal, RecorderLock, SavedRun};
 use recorder::{Recorder, Status};
+use records::Records;
 use store::{NOTES, Notes, SETTINGS, Settings};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -52,6 +54,7 @@ pub struct App {
     places: Mutex<[window::Place; Overlay::ALL.len()]>,
     moving: Mutex<Option<Overlay>>,
     account: Account,
+    records: Records,
 }
 
 /// Un verrou « empoisonné » par un plantage ailleurs garde des données utilisables.
@@ -288,6 +291,8 @@ fn main() {
             friends::friend_profile,
             friends::friend_run_details,
             friends::leaderboard,
+            records::current_notices,
+            records::dismiss_notice,
             update::current_version,
             update::check_update,
             update::install_update,
@@ -372,6 +377,7 @@ fn load(folder: PathBuf, icons: PathBuf) -> (App, Journal) {
         places: Mutex::default(),
         moving: Mutex::default(),
         account,
+        records: Records::default(),
     };
     (app, journal)
 }

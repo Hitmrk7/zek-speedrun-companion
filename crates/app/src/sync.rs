@@ -149,6 +149,18 @@ impl RemoteRun {
     }
 }
 
+/// Un record, pour le message sur Discord. Le serveur connaît déjà le nom des personnes.
+#[derive(Debug, Serialize)]
+pub struct RemoteRecord {
+    pub quest: String,
+    pub weapon: Option<String>,
+    pub players: u8,
+    pub final_ms: u32,
+    pub previous_ms: u32,
+    /// L'ami qui avait le record. Absent : la même personne.
+    pub holder: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RemoteNote {
     pub run_id: String,
@@ -181,6 +193,10 @@ pub struct Known {
     /// Runs présentes sur le serveur, et l'appareil qui les a faites.
     pub runs: BTreeMap<String, String>,
     pub notes: BTreeMap<String, KnownNote>,
+    /// Runs envoyées par cet appareil, pas encore comparées à celles des amis.
+    pub sent_runs: Vec<String>,
+    /// Records à écrire sur Discord.
+    pub unposted: Vec<String>,
 }
 
 impl Known {
@@ -366,6 +382,17 @@ impl Server {
     pub async fn send_run(&self, token: &str, id: &str, text: &str) -> Result<(), Failure> {
         let body = json!({ "data": pack(text)? });
         self.done(Method::PUT, &format!("/runs/{id}"), token, Some(body))
+            .await
+    }
+
+    pub async fn send_record(
+        &self,
+        token: &str,
+        run: &str,
+        record: &RemoteRecord,
+    ) -> Result<(), Failure> {
+        let body = serde_json::to_value(record).map_err(io::Error::from)?;
+        self.done(Method::PUT, &format!("/records/{run}"), token, Some(body))
             .await
     }
 

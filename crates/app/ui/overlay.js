@@ -1,4 +1,5 @@
-import { DASH, diff, h, time } from './format.js';
+import { DASH, diff, h, icon, time } from './format.js';
+import { noticeText } from './notices.js';
 import { placeOverlay } from './place.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -20,11 +21,21 @@ let view = null;
 let compact = false;
 let moving = false;
 let previous = [];
+/** A record beaten by the group, shown between two quests. */
+let notice = null;
+
+function noticeCard() {
+  const text = noticeText(notice);
+  return h('div', { class: 'box notice' }, icon(notice.icon, 'notice-icon'),
+    h('div', {}, h('b', {}, text.title), h('span', {}, notice.quest),
+      h('span', {}, h('b', { class: 'gold' }, text.time), ' ', h('span', { class: 'ahead' }, text.gain))));
+}
 
 function draw() {
   const shown = moving ? SAMPLE : view;
   document.body.classList.toggle('compact', compact);
   document.body.classList.toggle('moving', moving);
+  if (notice && !moving) return document.body.replaceChildren(noticeCard());
   if (!shown) return document.body.replaceChildren();
   const [whole, tenth] = time(shown.timer_ms).split('.');
   const color = COLORS[shown.color];
@@ -60,7 +71,9 @@ function applySettings(settings) {
   draw();
 }
 
-listen('overlay', ({ payload }) => { view = payload; draw(); });
+// The timer always comes first.
+listen('overlay', ({ payload }) => { view = payload; notice = null; draw(); });
+listen('notice', ({ payload }) => { notice = payload; draw(); });
 listen('settings', ({ payload }) => applySettings(payload));
 placeOverlay('timer', 436, (value) => { moving = value; draw(); });
 invoke('current_settings').then(applySettings);

@@ -27,6 +27,7 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::friends::{self, Friends};
+use crate::records::{self, Hunter};
 use crate::store::{self, NOTES};
 use crate::sync::{Failure, Known, KnownNote, Profile, Server, User, is_run_id};
 use crate::{App, lock, wide};
@@ -99,7 +100,7 @@ fn server_address() -> String {
     SERVER.to_owned()
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
@@ -233,6 +234,23 @@ impl Account {
         read(user, &lock(&self.friends))
     }
 
+    /// Lit les runs de tout le groupe : l'utilisateur d'abord, puis ses amis.
+    pub fn with_group<T>(&self, mine: &[SavedRun], read: impl FnOnce(&[Hunter]) -> T) -> T {
+        self.with_friends(|_, friends| {
+            let me = Hunter {
+                id: None,
+                name: "you",
+                runs: mine,
+            };
+            let others = friends.people().map(|(person, runs)| Hunter {
+                id: Some(&person.id),
+                name: &person.name,
+                runs,
+            });
+            read(&[me].into_iter().chain(others).collect::<Vec<_>>())
+        })
+    }
+
     /// Change les amis, sauf si la personne s'est déconnectée entre-temps.
     pub fn change_friends<T>(
         &self,
@@ -257,12 +275,22 @@ impl Account {
     }
 
     /// Change ce qu'on sait du serveur, sauf si la personne s'est déconnectée entre-temps.
-    fn update<T>(&self, token: &str, change: impl FnOnce(&mut Known) -> T) -> Result<T, Failure> {
+    pub fn update<T>(
+        &self,
+        token: &str,
+        change: impl FnOnce(&mut Known) -> T,
+    ) -> Result<T, Failure> {
         let mut inner = lock(&self.inner);
         if inner.session.is_none() || inner.token != token {
             return Err(Failure::SignedOut);
         }
         Ok(change(&mut inner.known))
+    }
+
+    /// Écrit sur le disque ce qu'on sait du serveur.
+    pub fn remember(&self, token: &str) -> Result<(), Failure> {
+        let known = self.update(token, |known| known.clone())?;
+        self.save_known(&known)
     }
 
     /// Oublie la connexion et les amis. Les runs de l'utilisateur restent sur cet appareil.
@@ -525,6 +553,7 @@ pub async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Result<(), Stri
         // Sans Internet, on se déconnecte quand même ici.
         let _ = server.sign_out(&token).await;
         app.account.forget(&token, None);
+        records::clear(&handle);
         let _ = handle.emit("friends", ());
     }
     publish(&handle);
@@ -549,6 +578,7 @@ pub async fn delete_account(handle: AppHandle, app: State<'_, App>) -> Result<()
     done.map_err(|failure| failure.to_string())?;
     app.account.forget(&token, None);
     lock(&app.account.inner).known = Known::default();
+    records::clear(&handle);
     let _ = handle.emit("friends", ());
     let _ = fs::remove_file(app.account.folder.join(KNOWN));
     publish(&handle);
@@ -580,7 +610,10 @@ pub async fn keep_in_sync(handle: AppHandle) {
             }
             publish(&handle);
             // À part : un problème avec les amis ne doit pas faire croire que les runs sont perdues.
-            let _ = friends::refresh(&handle, &server, &token).await;
+            // Les records viennent après : ils se comparent aux dernières runs des amis.
+            if friends::refresh(&handle, &server, &token).await.is_ok() {
+                let _ = records::from_this_device(&handle, &server, &token).await;
+            }
         }
         if timeout(EVERY, account.wake.notified()).await.is_ok() {
             sleep(SETTLE).await;
@@ -694,20 +727,23 @@ async fn send(handle: &AppHandle, server: &Server, token: &str) -> Result<(), Fa
         }
         let text = fs::read_to_string(app.folder.join(format!("{id}.jsonl")))?;
         match server.send_run(token, &id, &text).await {
-            Ok(()) => account.update(token, |known| known.runs.insert(id, device.clone()))?,
+            Ok(()) => account.update(token, |known| {
+                known.sent_runs.push(id.clone());
+                known.runs.insert(id, device.clone())
+            })?,
             // Une run refusée ne doit pas bloquer les suivantes.
             Err(Failure::Refused(reason)) => {
                 refused = Some(reason);
                 continue;
             }
             Err(failure) => {
-                let _ = remember(account, token);
+                let _ = account.remember(token);
                 return Err(failure);
             }
         };
         sent += 1;
         if sent % 10 == 0 {
-            remember(account, token)?;
+            account.remember(token)?;
             publish(handle);
         }
     }
@@ -723,18 +759,13 @@ async fn send(handle: &AppHandle, server: &Server, token: &str) -> Result<(), Fa
             }
             Err(Failure::Refused(reason)) => refused = Some(reason),
             Err(failure) => {
-                let _ = remember(account, token);
+                let _ = account.remember(token);
                 return Err(failure);
             }
         }
     }
-    remember(account, token)?;
+    account.remember(token)?;
     refused.map_or(Ok(()), |reason| Err(Failure::Refused(reason)))
-}
-
-fn remember(account: &Account, token: &str) -> Result<(), Failure> {
-    let known = account.update(token, |known| known.clone())?;
-    account.save_known(&known)
 }
 
 #[cfg(test)]

@@ -66,6 +66,20 @@ Il faut un compte. Les amis sont liés au profil, pas à l'appareil : on les ret
 
 Côté logiciel : `friends.rs`, `ui/friends.js` et `ui/leaderboard.js`.
 
+## Records du groupe
+
+Le groupe, c'est l'utilisateur et ses amis.
+
+- **Record** : une réussite plus rapide que toutes les autres du groupe, pour la même quête, les mêmes monstres et le même nombre de joueurs, toutes armes confondues. Il faut un temps à battre : une première réussite n'est pas annoncée.
+- **Même chasse à plusieurs** : des membres du groupe dans la même quête ne se battent pas l'un l'autre, et il n'y a qu'une notification.
+- **Dans le logiciel** : une carte en bas à droite, jusqu'à ce qu'on la ferme. Un clic ouvre la run.
+- **Sur le jeu** : 8 secondes à la place du chrono, avec sa taille et sa position, même s'il est décoché. Jamais pendant une quête ni pendant l'affichage du résultat, et rien si le jeu est fermé.
+- **Délai** : les runs des amis arrivent toutes les 2 minutes. Un record de plus de 7 jours n'est plus annoncé, ni les anciennes runs d'un nouvel ami.
+- **Discord** : le logiciel qui a fait le record prévient le serveur, qui écrit sur le salon (réglages dans `serveur.md`). Sans Internet, il réessaie pendant 24 heures.
+- **Options** : « Show new group records » et « Post my records on Discord ».
+
+Dans `records.rs` et `ui/notices.js`.
+
 ## Overlay
 
 - C'est une fenêtre Windows posée au-dessus du jeu. Rien n'est ajouté dans le jeu.
@@ -129,9 +143,10 @@ Il y a un fichier par run, plus `notes.json` et `settings.json`. Avec un compte 
 
 La version d'essai (`cargo run -p zek-speedrun-companion`) accepte `ZEK_LOGS` (autre dossier de runs) et `ZEK_SIMULATE=1` (fausse chasse, `gogmazios` pour un monstre à phases, ou `hero` pour quatre monstres dont deux à la fois). Toujours les utiliser ensemble, pour ne pas ajouter une fausse run aux vraies. Avec `ZEK_LOGS`, elle peut s'ouvrir à côté du logiciel installé, à condition de donner aussi un autre dossier dans `WEBVIEW2_USER_DATA_FOLDER`.
 
-## État au 29 décembre 2026 (1.0.2)
+## État au 30 décembre 2026 (1.1.0)
 
 - **Vérifié avec de vraies chasses** : 10 runs enregistrées, seul et à quatre, réussies, échouées, abandonnées et interrompues, dont deux « Proof of a Hero », une ratée et une réussie à quatre avec les quatre monstres. Pour Gogmazios, les temps par phase et la fin manquante ont été retrouvés dans ces journaux.
 - **Testé avec une fausse chasse** : liste, filtres, tri, fiche, comparaison, note, overlay dans ses quatre couleurs, mode compact, déplacement, réouverture. L'overlay laisse passer la souris et ne prend pas le clavier.
 - **Barre de vie** : comparée à un aperçu dessiné par le vrai HunterPie avec le même thème, et testée avec une fausse chasse, avec et sans les parties. **Pas encore testée en jeu** : endurance, rage, capture, taille, altérations, parties et ciblage sont lus comme HunterPie, mais n'ont pas été comparés à lui.
+- **Records du groupe** : testés avec un serveur local, un faux Discord et une fausse chasse. Pas encore avec le vrai salon, ni par-dessus le jeu.
 - **Pas encore vérifié en jeu** : l'overlay au-dessus du jeu, dont les phases de Gogmazios en direct ; les paliers et le DPS de « Proof of a Hero » dans l'overlay (recalculés après coup sur la vraie chasse) ; le DPS par segment, à comparer au DPS meter.

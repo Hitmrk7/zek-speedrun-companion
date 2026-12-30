@@ -26,3 +26,11 @@ body { padding: 16px; color: #f6f5f1; font-family: Barlow, 'Segoe UI', sans-seri
 .white { color: #f6f5f1; } .ahead { color: #62dc92; } .behind { color: #ff8272; } .gold { color: #ffd166; }
 @keyframes flash { from { background-color: rgba(255, 255, 255, .38); } to { background-color: rgba(255, 255, 255, 0); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.notice { height: 94px; padding: 0 16px 0 12px; display: flex; align-items: center; gap: 12px; white-space: nowrap; line-height: 1.25; animation: arrive .35s ease-out; }
+.notice > div { min-width: 0; display: grid; }
+.notice > div > * { overflow: hidden; text-overflow: ellipsis; }
+.notice > div > b { font-size: 20px; }
+.notice > div > span { font-size: 16px; color: #c3c9d1; }
+.notice .gold { margin-right: 10px; font-size: 19px; }
+.notice-icon { width: 70px; height: 70px; flex: none; }
+@keyframes arrive { from { opacity: 0; translate: 0 -14px; } }

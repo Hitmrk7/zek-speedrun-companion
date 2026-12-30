@@ -1,6 +1,8 @@
 // Serveur des comptes : connexion avec Discord, runs et notes de chaque utilisateur.
 // Fait pour l'offre gratuite de Cloudflare (Workers + D1). Aucune dépendance.
 // Réglages attendus : DB (base D1), DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET.
+// Pour annoncer les records : DISCORD_WEBHOOK (secret) et RECORDS_GROUP, le code ami d'une personne.
+// Seuls elle et ses amis sont annoncés.
 
 const MINUTE = 60_000;
 const PAGE = 20;
@@ -12,6 +14,9 @@ const MAX_ACCOUNT = 30_000_000;
 const RUN_ID = /^[\w-]{1,100}$/;
 /** Amis et demandes envoyées, par compte. */
 const MAX_FRIENDS = 100;
+/** Records annoncés par jour et par compte. */
+const MAX_RECORDS = 30;
+const DAY = 24 * 60 * MINUTE;
 /** 32 signes, sans 0, 1, I ni O, faciles à confondre. */
 const CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -65,6 +70,7 @@ const PRIVACY = `<p>Your account keeps only what is needed to find your runs on 
 <li>the name you give to each device, and when it last synced.</li></ul>
 <p>Nothing about the other hunters is sent, except how many players there were.</p>
 <p>Only the friends you accepted can see your name, your picture and your runs, with their times, damage and equipment. They never see your notes or your devices. When you remove a friend, neither of you can see the other any more.</p>
+<p>When you beat a record of your group of friends, your name, your picture, the quest, your weapon and your time can be posted on the Discord channel of that group. You can turn this off in the options of the app.</p>
 <p>To erase everything from the server, open your account in the app and choose “Delete account”.</p>`;
 
 async function readJson(request) {
@@ -257,7 +263,7 @@ async function friends(env, { user_id: user }) {
 
 /** Demande à quelqu'un, avec son code. S'il avait déjà demandé, les deux sont d'accord. */
 async function askFriend(request, env, { user_id: user }) {
-  const code = text((await readJson(request)).code, 40).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const code = cleanCode(text((await readJson(request)).code, 40));
   const friend = await env.DB.prepare('SELECT users.id, name FROM friend_codes JOIN users ON users.id = user_id WHERE code = ?').bind(code).first();
   if (!friend) throw new Refused(404, 'Nobody has this code. Check it with your friend.');
   if (friend.id === user) throw new Refused(400, 'This is your own code. Give it to a friend.');
@@ -297,8 +303,84 @@ async function friendRuns(url, env, { user_id: user }, friend) {
   return json({ seq: runs.at(-1)?.seq ?? since, more: results.length > PAGE, runs: runs.map(({ id, data }) => ({ id, data })) });
 }
 
+const cleanCode = (value) => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** La personne qui a donné son code pour le salon, ou un de ses amis. */
+async function inGroup(env, user) {
+  const code = cleanCode(env.RECORDS_GROUP);
+  const owner = code && await env.DB.prepare('SELECT user_id FROM friend_codes WHERE code = ?').bind(code).first();
+  return Boolean(owner) && (owner.user_id === user || areFriends(env, user, owner.user_id));
+}
+
+/** Comme le chrono du jeu : tronqué, jamais arrondi. */
+function clock(ms) {
+  const tenths = Math.floor(ms / 100);
+  const seconds = Math.floor(tenths / 10);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.${tenths % 10}`;
+}
+
+/** Sous une minute, « 4.2 s » se lit mieux que « 0:04.2 ». */
+const gain = (ms) => (ms < MINUTE ? `${Math.floor(ms / 100) / 10} s` : clock(ms));
+
+/** Un nom ne doit ni mettre en forme le message, ni y ajouter un lien. */
+const plain = (value) => value.replace(/[\\*_~`|<>[\]()#@:-]/g, '\\$&');
+
+function whole(value, least, most) {
+  if (!Number.isInteger(value) || value < least || value > most) throw new Refused(400, 'Invalid request.');
+  return value;
+}
+
+/** Annonce un record sur Discord. Des amis dans la même chasse ne l'annoncent qu'une fois. */
+async function postRecord(request, env, run, { user_id: user }) {
+  const body = await readJson(request);
+  const quest = text(body.quest, 200);
+  const weapon = body.weapon == null ? null : text(body.weapon, 40);
+  const players = whole(body.players, 1, 8);
+  const final = whole(body.final_ms, 1, DAY);
+  const previous = whole(body.previous_ms, final + 1, DAY);
+  if (!env.DISCORD_WEBHOOK || !await inGroup(env, user)) return json({ posted: false });
+  if (!await env.DB.prepare('SELECT 1 FROM runs WHERE user_id = ? AND id = ?').bind(user, run).first()) throw new Refused(404, 'This run is not on the server.');
+  const holder = body.holder == null ? null : text(body.holder, 100);
+  if (holder != null && !await areFriends(env, user, holder)) throw new Refused(403, 'You are not friends any more.');
+  const now = Date.now();
+  // Réservé avant d'écrire : deux logiciels au même moment ne font qu'un message.
+  const [, { results }] = await env.DB.batch([
+    env.DB.prepare('DELETE FROM records WHERE posted_at < ?').bind(now - 2 * DAY),
+    env.DB.prepare(`INSERT INTO records (user_id, run_id, quest, players, final_ms, posted_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+      WHERE NOT EXISTS (SELECT 1 FROM records WHERE ?4 > 1 AND quest = ?3 AND players = ?4 AND ABS(final_ms - ?5) <= 2000)
+      AND (SELECT COUNT(*) FROM records WHERE user_id = ?1 AND posted_at > ?6 - ${DAY}) < ${MAX_RECORDS}
+      ON CONFLICT DO NOTHING RETURNING run_id`).bind(user, run, quest, players, final, now),
+  ]);
+  if (!results.length) return json({ posted: false });
+  const [me, other] = [await profile(env, user), holder && await profile(env, holder)];
+  const details = [weapon, players === 1 ? 'Solo' : `${players} players`].filter(Boolean).join(', ');
+  let status = 0;
+  try {
+    ({ status } = await fetch(env.DISCORD_WEBHOOK, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/Hitmrk7/zek-speedrun-companion, 1)' },
+      body: JSON.stringify({
+        username: 'Hunting Companion',
+        allowed_mentions: { parse: [] },
+        embeds: [{
+          color: 0xffcf5c,
+          author: { name: `${me.name} beat the record`, ...(me.avatar && { icon_url: me.avatar }) },
+          title: plain(quest),
+          description: `**${clock(final)}**, ${gain(previous - final)} faster than ${other ? plain(other.name) : 'before'}`,
+          footer: { text: details },
+        }],
+      }),
+    }));
+  } catch (error) { console.error(error); }
+  if (status >= 200 && status < 300) return json({ posted: true });
+  await env.DB.prepare('DELETE FROM records WHERE user_id = ? AND run_id = ?').bind(user, run).run();
+  // Le lien a été supprimé dans Discord : réessayer ne servirait à rien.
+  if (status >= 400 && status < 500 && status !== 429) throw new Refused(502, 'Discord refused the message.');
+  throw new Error(`Discord answered ${status}`);
+}
+
 async function deleteAccount(env, { user_id: user }) {
-  await env.DB.batch([...['runs', 'notes', 'sessions', 'friend_codes'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user)),
+  await env.DB.batch([...['runs', 'notes', 'sessions', 'friend_codes', 'records'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user)),
     env.DB.prepare('DELETE FROM friends WHERE user_id = ?1 OR friend_id = ?1').bind(user),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user)]);
   return json({});
@@ -337,6 +419,7 @@ async function route(request, env) {
   if (action === 'PUT /friends/:id') return acceptFriend(env, user, second);
   if (action === 'DELETE /friends/:id') return removeFriend(env, user, second);
   if (action === 'PUT /runs/:id') return addRun(request, env, second, user);
+  if (action === 'PUT /records/:id') return postRecord(request, env, second, user);
   if (action === 'PUT /notes/:id') return saveNote(request, env, second, user);
   throw new Refused(404, 'Not found.');
 }

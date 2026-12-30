@@ -285,6 +285,17 @@ pub fn shift(app: &AppHandle, overlay: Overlay, dx: i32, dy: i32) -> tauri::Resu
     Ok(())
 }
 
+pub fn is_active(app: &App, overlay: Overlay) -> bool {
+    app.active[overlay as usize].load(Ordering::Relaxed)
+}
+
+/// La notification d'un record utilise la fenêtre du chrono, même s'il est décoché.
+pub fn set_notice(app: &AppHandle, shown: bool) {
+    let records = &app.state::<App>().records;
+    records.on_game.store(shown, Ordering::Relaxed);
+    let _ = apply(app, Overlay::Timer);
+}
+
 /// Il y a quelque chose à montrer : une run ou son résultat, un monstre, ou des dégâts.
 pub fn set_active(app: &AppHandle, overlay: Overlay, active: bool) {
     app.state::<App>().active[overlay as usize].store(active, Ordering::Relaxed);
@@ -416,8 +427,9 @@ fn default_position(overlay: Overlay, screen: PhysicalSize<u32>, width: u32) -> 
 fn refresh_visibility(app: &AppHandle, overlay: Overlay, window: &WebviewWindow) {
     let state = app.state::<App>();
     let moving = *lock(&state.moving) == Some(overlay);
-    let active = state.active[overlay as usize].load(Ordering::Relaxed);
-    let visible = moving || (active && overlay.is_enabled(&lock(&state.settings)));
+    let active = is_active(&state, overlay);
+    let notice = overlay == Overlay::Timer && state.records.on_game.load(Ordering::Relaxed);
+    let visible = moving || notice || (active && overlay.is_enabled(&lock(&state.settings)));
     if let Ok(handle) = window.hwnd() {
         let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         // SAFETY: fenêtre de ce programme ; un handle périmé fait seulement échouer l'appel.

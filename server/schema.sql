@@ -50,3 +50,13 @@ CREATE TABLE IF NOT EXISTS friends (
   PRIMARY KEY (user_id, friend_id)
 );
 CREATE INDEX IF NOT EXISTS friends_by_friend ON friends (friend_id);
+-- Records écrits sur Discord ces derniers jours, pour ne pas annoncer deux fois la même chasse.
+CREATE TABLE IF NOT EXISTS records (
+  user_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  quest TEXT NOT NULL,
+  players INTEGER NOT NULL,
+  final_ms INTEGER NOT NULL,
+  posted_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, run_id)
+);

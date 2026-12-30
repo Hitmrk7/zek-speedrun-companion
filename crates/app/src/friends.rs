@@ -12,6 +12,8 @@ use game_reader::{HuntKey, MonsterRecord, RunRecord, RunResult, SavedRun, Weapon
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::account::now_ms;
+use crate::records;
 use crate::sync::{AskedFriend, Failure, FriendList, Person, RemoteRun, Server, User, is_run_id};
 use crate::view::{self, RunDetails, RunRow};
 use crate::{App, lock, store};
@@ -36,9 +38,10 @@ struct Copy {
 }
 
 impl Copy {
-    fn add(&mut self, remote: &RemoteRun) {
+    /// Renvoie la date de la run si elle est nouvelle et lisible.
+    fn add(&mut self, remote: &RemoteRun) -> Option<u64> {
         if self.runs.iter().any(|saved| saved.id == remote.id) {
-            return;
+            return None;
         }
         match read_run(remote) {
             Some(saved) => {
@@ -47,8 +50,12 @@ impl Copy {
                     .runs
                     .partition_point(|other| other.run.started_at_ms <= started);
                 self.runs.insert(place, saved);
+                Some(started)
             }
-            None => self.unreadable_with = Some(VERSION.to_owned()),
+            None => {
+                self.unreadable_with = Some(VERSION.to_owned());
+                None
+            }
         }
     }
 }
@@ -115,6 +122,12 @@ impl Friends {
         friends.map(|friend| &friend.person).find(|it| it.id == id)
     }
 
+    /// Les amis acceptés, avec leurs runs.
+    pub fn people(&self) -> impl Iterator<Item = (&Person, &[SavedRun])> {
+        let friends = self.list.iter().flat_map(|list| &list.friends);
+        friends.map(|friend| (&friend.person, self.runs(&friend.person.id)))
+    }
+
     fn runs(&self, id: &str) -> &[SavedRun] {
         self.copies.get(id).map_or(&[], |copy| &copy.runs)
     }
@@ -155,7 +168,11 @@ pub async fn refresh(handle: &AppHandle, server: &Server, token: &str) -> Result
     // Un seul échange à la fois : la page ouverte et l'échange régulier peuvent tomber ensemble.
     let _turn = app.account.friends_turn.lock().await;
     let mut changed = false;
-    let result = receive(&app, server, token, &mut changed).await;
+    let mut fresh = Vec::new();
+    let result = receive(&app, server, token, &mut changed, &mut fresh).await;
+    if !fresh.is_empty() {
+        records::from_friends(handle, &fresh);
+    }
     let error = result.as_ref().err().map(ToString::to_string);
     let error_changed = app.account.change_friends(token, |friends, _| {
         std::mem::replace(&mut friends.error, error.clone()) != error
@@ -171,6 +188,8 @@ async fn receive(
     server: &Server,
     token: &str,
     changed: &mut bool,
+    // L'ami et le nom de chaque run récente.
+    fresh: &mut Vec<(String, String)>,
 ) -> Result<(), Failure> {
     let account = &app.account;
     let list = server.friends(token).await?;
@@ -182,6 +201,7 @@ async fn receive(
         if !is_run_id(&id) {
             continue;
         }
+        let mut news_ms = None;
         loop {
             // Rien pendant une quête, comme pour ses propres runs.
             if lock(&app.status).recording {
@@ -193,6 +213,11 @@ async fn receive(
             if since >= friend.seq {
                 break;
             }
+            let news_ms = *news_ms.get_or_insert(if since == 0 {
+                records::NEW_FRIEND_NEWS_MS
+            } else {
+                records::FRIEND_NEWS_MS
+            });
             let page = match server.friend_runs(token, &id, since).await {
                 Ok(page) => page,
                 // Retiré entre-temps : la liste suivante le dira.
@@ -202,7 +227,10 @@ async fn receive(
             account.change_friends(token, |friends, folder| {
                 let copy = friends.copies.entry(id.clone()).or_default();
                 for run in &page.runs {
-                    copy.add(run);
+                    let started = copy.add(run);
+                    if started.is_some_and(|started| started + news_ms >= now_ms()) {
+                        fresh.push((id.clone(), run.id.clone()));
+                    }
                 }
                 copy.seq = page.seq;
                 store::save(&copy_path(folder, &id), copy)

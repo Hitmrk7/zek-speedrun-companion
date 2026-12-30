@@ -1,5 +1,6 @@
 //! Suit le jeu en arrière-plan : enregistre les runs et met l'overlay à jour.
 
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -100,6 +101,7 @@ impl Recorder {
             return;
         };
         let mut tracker = RunTracker::new(game.version.clone());
+        self.set_game_open(true);
         while game.is_running() {
             let started = Instant::now();
             let (seen, _) = reader.observe();
@@ -113,6 +115,13 @@ impl Recorder {
         }
         self.show_bar(None);
         self.stop_meter();
+        self.set_game_open(false);
+    }
+
+    /// Sans le jeu, rien ne doit s'afficher par-dessus l'écran.
+    pub fn set_game_open(&self, open: bool) {
+        let records = &self.app.state::<App>().records;
+        records.game_open.store(open, Ordering::Relaxed);
     }
 
     /// Barre de vie des monstres. `details` n'est lu que lorsqu'il faut dessiner.

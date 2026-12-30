@@ -32,6 +32,10 @@ pub struct Settings {
     pub meter: bool,
     pub meter_scale: f64,
     pub meter_position: Option<(i32, i32)>,
+    /// Notifications quand quelqu'un bat un record du groupe.
+    pub notices: bool,
+    /// Ses propres records, sur le salon Discord du groupe.
+    pub discord: bool,
 }
 
 impl Default for Settings {
@@ -48,6 +52,8 @@ impl Default for Settings {
             meter: true,
             meter_scale: 1.0,
             meter_position: None,
+            notices: true,
+            discord: true,
         }
     }
 }
@@ -112,7 +118,7 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{"compact":true,"scale":9}"#).unwrap();
         let settings = settings.clamped();
         assert!(settings.overlay && settings.compact && settings.monsters && settings.meter);
-        assert!(settings.monsters_parts);
+        assert!(settings.monsters_parts && settings.notices && settings.discord);
         assert_eq!((settings.scale, settings.monsters_scale), (2.0, 1.0));
     }
 }

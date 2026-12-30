@@ -9,11 +9,13 @@ const VERIFIER = 'v'.repeat(43);
 const challenge = createHash('sha256').update(VERIFIER).digest('base64url');
 let server;
 let person = 'Alice';
+const settings = {};
+const messages = [];
 
 before(async () => {
   const db = database();
   // Le faux Discord répond avec la personne choisie par le test.
-  server = await start(8799, db, { toString: () => person });
+  server = await start(8799, db, { toString: () => person }, settings, messages);
 });
 after(() => server.close());
 
@@ -163,6 +165,51 @@ test('the runs of a friend arrive in pages, each one once', async () => {
   assert.equal(seen.length, 43);
   assert.equal(new Set(seen).size, 43);
   assert.equal(answer.seq, friend.seq);
+});
+
+test('a record is posted once, only for the group, and never twice for the same hunt', async () => {
+  const [kim, leo, max] = [await signIn('Kim', 'PC'), await signIn('*Leo*', 'PC'), await signIn('Max', 'PC')];
+  const { code } = await kim('GET', '/friends');
+  await leo('POST', '/friends', { code });
+  const [{ id: leoId }] = (await kim('GET', '/friends')).received;
+  await kim('PUT', `/friends/${leoId}`);
+  for (const who of [kim, leo, max]) for (const run of ['a', 'b', 'c']) await who('PUT', `/runs/${run}`, { data: 'AAAA' });
+  const record = { quest: 'Proof of a Hero', weapon: 'Bow', players: 4, final_ms: 2_764_097, previous_ms: 2_836_400, holder: leoId };
+
+  // Salon pas encore réglé, puis quelqu'un hors du groupe.
+  assert.deepEqual(await kim('PUT', '/records/a', record), { status: 200, posted: false });
+  settings.RECORDS_GROUP = ` ${code.toLowerCase()} `;
+  assert.deepEqual(await max('PUT', '/records/a', { ...record, holder: null }), { status: 200, posted: false });
+  assert.equal(messages.length, 0);
+
+  assert.deepEqual(await kim('PUT', '/records/a', record), { status: 200, posted: true });
+  const [{ embeds: [embed], allowed_mentions: mentions }] = messages;
+  assert.deepEqual(mentions, { parse: [] });
+  assert.equal(embed.author.name, 'Kim beat the record');
+  assert.equal(embed.title, 'Proof of a Hero');
+  assert.equal(embed.description, '**46:04.0**, 1:12.3 faster than \\*Leo\\*');
+  assert.equal(embed.footer.text, 'Bow, 4 players');
+  // La même run, puis Leo dans la même chasse.
+  assert.equal((await kim('PUT', '/records/a', record)).posted, false);
+  assert.equal((await leo('PUT', '/records/a', { ...record, final_ms: 2_764_500, holder: null })).posted, false);
+  assert.equal(messages.length, 1);
+
+  // Discord en panne : à renvoyer plus tard. Lien supprimé : abandonné.
+  const solo = { ...record, players: 1, holder: null };
+  messages.status = 500;
+  assert.equal((await leo('PUT', '/records/b', solo)).status, 500);
+  messages.status = 404;
+  assert.equal((await leo('PUT', '/records/b', solo)).status, 502);
+  messages.status = 204;
+  assert.equal((await leo('PUT', '/records/b', solo)).posted, true);
+  assert.match(messages.at(-1).embeds[0].description, /faster than before$/);
+  await kim('PUT', '/records/b', { ...solo, final_ms: solo.previous_ms - 4_250 });
+  assert.match(messages.at(-1).embeds[0].description, /, 4\.2 s faster/);
+
+  assert.equal((await kim('PUT', '/records/z', record)).status, 404);
+  assert.equal((await kim('PUT', '/records/c', { ...record, holder: 'nobody' })).status, 403);
+  assert.equal((await kim('PUT', '/records/c', { ...record, previous_ms: 5 })).status, 400);
+  assert.equal((await kim('PUT', '/records/c', { ...record, quest: '' })).status, 400);
 });
 
 test('bad requests are refused', async () => {

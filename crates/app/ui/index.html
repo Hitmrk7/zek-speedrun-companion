@@ -46,10 +46,14 @@
   <p id="error" class="error" role="alert" hidden></p>
   <main id="page" tabindex="-1"></main>
 </div>
+<section id="notices" class="notices" aria-label="New records" aria-live="polite"></section>
 <div id="options-panel" class="panel" hidden>
   <h2>Overlays</h2>
   <div id="overlays"></div>
   <p id="move-help" hidden>Drag it where you want it, then click Done.</p>
+  <h2>Records</h2>
+  <label class="check"><input id="set-notices" type="checkbox">Show new group records</label>
+  <label class="check"><input id="set-discord" type="checkbox">Post my records on Discord</label>
   <h2>Updates</h2>
   <p>Version <span id="version"></span></p>
   <button id="check-update" type="button" class="button">Check for updates</button>

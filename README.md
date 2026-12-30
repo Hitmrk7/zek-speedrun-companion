@@ -11,6 +11,7 @@ Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'in
 - **Fiche de run** : temps, DPS moyen et par segment du joueur, équipement, jewels et skills, comparés à une autre run.
 - **Compte facultatif** : on se connecte avec Discord et on retrouve ses runs, ses PB et ses notes sur tous ses appareils, avec une page de profil.
 - **Amis et classement** : on s'ajoute avec un code ami, on visite le profil de l'autre, et un classement compare les meilleurs temps sur les mêmes chasses.
+- **Records du groupe** : une notification dans le logiciel et par-dessus le jeu quand quelqu'un bat le meilleur temps du groupe, et un message sur le salon Discord du groupe s'il est réglé.
 
 ## Installer
 
@@ -27,7 +28,7 @@ Le logiciel cherche les mises à jour à l'ouverture et demande avant d'installe
 - Pour le DPS meter, il lit comme HunterPie le pseudo, le rang, l'arme, les dégâts et les statistiques d'arme des joueurs du groupe, dont une partie est chiffrée. C'est seulement affiché : rien sur les autres joueurs n'est enregistré ni envoyé, ni même lu si le DPS meter est décoché.
 - Les dégâts du joueur lui-même sont toujours lus pendant une quête, et enregistrés avec sa run.
 - Sans compte, il ne se connecte qu'à GitHub, pour les mises à jour, et les runs restent sur l'appareil.
-- Avec un compte, il envoie au serveur du projet les runs et les notes de l'utilisateur, le nom de ses appareils, son identifiant, son pseudo et sa photo Discord. Rien sur les autres chasseurs, sauf leur nombre. Seuls les amis acceptés voient son pseudo, sa photo et ses runs, avec les temps, les dégâts et l'équipement, jamais ses notes ni ses appareils. « Delete account » efface tout du serveur.
+- Avec un compte, il envoie au serveur du projet les runs et les notes de l'utilisateur, le nom de ses appareils, son identifiant, son pseudo et sa photo Discord. Rien sur les autres chasseurs, sauf leur nombre. Seuls les amis acceptés voient son pseudo, sa photo et ses runs, avec les temps, les dégâts et l'équipement, jamais ses notes ni ses appareils. Si un salon Discord est réglé pour son groupe, ses records y sont annoncés avec son pseudo, sa photo, la quête, l'arme et le temps ; une case dans « Options » l'empêche. « Delete account » efface tout du serveur, mais pas les messages déjà écrits sur Discord.
 - Il ne marche qu'avec les versions du jeu qu'il connaît. Après une mise à jour du jeu, il faut attendre une nouvelle version du logiciel.
 
 Un outil qui lit la mémoire d'un jeu n'est pas approuvé par Capcom. Chacun l'utilise à ses propres risques.

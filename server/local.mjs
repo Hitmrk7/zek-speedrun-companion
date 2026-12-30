@@ -31,8 +31,14 @@ export function database(path = ':memory:') {
 }
 
 /** Accepte tout de suite. Le « code » est le nom de la personne. */
-export function fakeDiscord(request, person = 'Tester') {
+export function fakeDiscord(request, person = 'Tester', messages = []) {
   const url = new URL(request.url);
+  if (url.pathname === '/webhook') {
+    return request.json().then((message) => {
+      messages.push(message);
+      return new Response(null, { status: messages.status ?? 204 });
+    });
+  }
   if (url.pathname === '/oauth2/authorize') {
     const back = new URL(url.searchParams.get('redirect_uri'));
     back.search = new URLSearchParams({ code: person, state: url.searchParams.get('state') });
@@ -43,9 +49,11 @@ export function fakeDiscord(request, person = 'Tester') {
   return Response.json({ id: `id-${name}`, username: name.toLowerCase(), global_name: name, avatar: null });
 }
 
-export function start(port, db, person) {
+/** `settings` : réglages en plus. `messages` reçoit ce qui est écrit sur le faux salon. */
+export function start(port, db, person, settings = {}, messages = []) {
   const origin = `http://127.0.0.1:${port}`;
-  const env = { DB: db, DISCORD_CLIENT_ID: 'local', DISCORD_CLIENT_SECRET: 'local-test-only', DISCORD_URL: `${origin}/discord` };
+  const env = { DB: db, DISCORD_CLIENT_ID: 'local', DISCORD_CLIENT_SECRET: 'local-test-only', DISCORD_URL: `${origin}/discord`, DISCORD_WEBHOOK: `${origin}/discord/webhook` };
+  Object.assign(settings, { ...env, ...settings });
   // `new URL('/oauth2/…', base)` efface « /discord » : les deux adresses arrivent donc à la racine ou sous /discord.
   const isDiscord = (path) => path.startsWith('/discord/') || path.startsWith('/oauth2/');
   const server = createServer(async (incoming, outgoing) => {
@@ -56,7 +64,7 @@ export function start(port, db, person) {
     const request = new Request(origin + (fake ? incoming.url.replace('/discord/', '/') : incoming.url), {
       method: incoming.method, headers: incoming.headers, body: chunks.length ? Buffer.concat(chunks) : undefined,
     });
-    const response = await (fake ? fakeDiscord(request, person) : worker.fetch(request, env));
+    const response = await (fake ? fakeDiscord(request, person, messages) : worker.fetch(request, settings));
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   });
@@ -65,6 +73,7 @@ export function start(port, db, person) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? 8787);
-  await start(port, database(process.argv[3]), process.env.PERSON);
+  const messages = { push: (message) => console.log(JSON.stringify(message)) };
+  await start(port, database(process.argv[3]), process.env.PERSON, { RECORDS_GROUP: process.env.GROUP }, messages);
   console.log(`http://127.0.0.1:${port}`);
 }

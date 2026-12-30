@@ -19,6 +19,7 @@ const GAME: f32 = 200.0;
 
 pub fn run(mut recorder: Recorder) {
     let mut tracker = RunTracker::new("simulation".to_owned());
+    recorder.set_game_open(true);
     let repeat = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "repeat");
     let gogmazios = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "gogmazios");
     let hero = std::env::var_os("ZEK_SIMULATE").is_some_and(|value| value == "hero");

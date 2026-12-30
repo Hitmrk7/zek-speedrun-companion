@@ -35,6 +35,24 @@ Les noms des boutons peuvent avoir changé. L'utilisateur crée les deux comptes
 
 Les logiciels déjà installés continuent de marcher. Sans cette mise à jour, « Friends » et « Leaderboard » affichent une erreur.
 
+## Annoncer les records sur Discord
+
+**Pas encore fait en ligne.** Dans cet ordre :
+
+1. **Lien du salon** (webhook), par quelqu'un qui gère le serveur Discord : réglages du salon, « Intégrations », « Webhooks », « Nouveau webhook », puis « Copier l'URL du webhook ». Ce lien permet d'écrire dans le salon : il ne va que chez Cloudflare, jamais dans le projet.
+2. **Base** : dans « Console » de la base D1, exécuter cette ligne :
+   ```sql
+   CREATE TABLE IF NOT EXISTS records (user_id TEXT NOT NULL, run_id TEXT NOT NULL, quest TEXT NOT NULL, players INTEGER NOT NULL, final_ms INTEGER NOT NULL, posted_at INTEGER NOT NULL, PRIMARY KEY (user_id, run_id));
+   ```
+3. **Code** : remplacer celui du serveur par `server/worker.js` et déployer. Toujours après l'étape 2 : sans la table, « Delete account » ne marche plus.
+4. **Réglages du serveur** :
+   - secret `DISCORD_WEBHOOK` : le lien de l'étape 1 ;
+   - variable `RECORDS_GROUP` : le code ami d'une personne du groupe. Seuls elle et ses amis acceptés sont annoncés, pas les autres utilisateurs du logiciel.
+
+Pour changer de salon, remplacer le secret. Pour arrêter, l'effacer. Sans ces réglages, tout le reste marche normalement.
+
+Le serveur n'annonce pas deux fois la même chasse, ni plus de 30 records par jour et par compte. Il garde chaque annonce 2 jours. Les messages ne peuvent notifier personne.
+
 ## Limites
 
 - Offre gratuite de Cloudflare, vérifiée le 29 décembre 2026 : 100 000 demandes et 100 000 lignes écrites par jour, 500 Mo par base. Un logiciel ouvert fait environ 30 demandes par heure.
@@ -50,4 +68,4 @@ Les logiciels déjà installés continuent de marcher. Sans cette mise à jour, 
 
 ## Essayer sur le PC
 
-`node server/local.mjs`, puis lancer la version d'essai avec `ZEK_SERVER=http://127.0.0.1:8787` et un dossier d'essai dans `ZEK_LOGS`.
+`node server/local.mjs` (avec `GROUP`, un code ami, il affiche aussi les messages destinés à Discord), puis lancer la version d'essai avec `ZEK_SERVER=http://127.0.0.1:8787` et un dossier d'essai dans `ZEK_LOGS`.
