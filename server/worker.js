@@ -74,7 +74,7 @@ const PRIVACY = `<p>Your account keeps only what is needed to find your runs on 
 <li>the name you give to each device, and when it last synced.</li></ul>
 <p>Nothing about the other hunters is sent, except how many players there were.</p>
 <p>Only the friends you accepted can see your name, your picture and your runs, with their times, damage and equipment. They never see your notes or your devices. When you remove a friend, neither of you can see the other any more.</p>
-<p>When you beat a record of your group of friends, your name, your picture, the quest, your weapon and your time can be posted on the Discord channel of that group. You can turn this off in the options of the app. A run is also posted there when you ask for it with its button.</p>
+<p>When you beat a record of your group of friends, your name, your picture, the quest, your weapon and your time can be posted on the Discord channel of that group. The message tags you, and the friend whose record you beat. You can turn this off in the options of the app. A run is also posted there when you ask for it with its button.</p>
 <p>To erase everything from the server, open your account in the app and choose “Delete account”.</p>`;
 
 async function readJson(request) {
@@ -334,13 +334,18 @@ function whole(value, least, most) {
   return value;
 }
 
-/** Écrit sur le salon Discord et renvoie son code de réponse, ou 0 sans réponse. */
-async function announce(env, embed) {
+const tag = (person) => `<@${person.discord_id}>`;
+
+/**
+ * Écrit sur le salon Discord et renvoie son code de réponse, ou 0 sans réponse.
+ * `content` est au-dessus du cadre : Discord ne prévient pas pour un tag dans le cadre. Seules les personnes de `tagged` sont prévenues.
+ */
+async function announce(env, content, tagged, embed) {
   try {
     const { status } = await fetch(env.DISCORD_WEBHOOK, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/Hitmrk7/zek-speedrun-companion, 1)' },
-      body: JSON.stringify({ username: 'Hunting Companion', allowed_mentions: { parse: [] }, embeds: [embed] }),
+      body: JSON.stringify({ username: 'Hunting Companion', content, allowed_mentions: { parse: [], users: tagged.map((person) => person.discord_id) }, embeds: [embed] }),
     });
     return status;
   } catch (error) {
@@ -414,7 +419,8 @@ async function postRecord(request, env, run, { user_id: user }) {
   ]);
   if (!results.length) return json({ posted: false });
   const [me, other] = [await profile(env, user), holder && await profile(env, holder)];
-  const status = await announce(env, {
+  const content = other ? `${tag(me)} just beat the record of ${tag(other)}!` : `${tag(me)} just beat their own record!`;
+  const status = await announce(env, content, other ? [me, other] : [me], {
     color: GOLD,
     ...signature(me, 'beat the record'),
     title: `🏆 ${plain(quest)}`,
@@ -453,9 +459,10 @@ async function shareRun(request, env, run, { user_id: user }) {
   const cleared = result === 'Cleared';
   const best = cleared && body.is_pb === true;
   const shown = time == null ? null : clock(time);
-  const status = await announce(env, {
+  const me = await profile(env, user);
+  const status = await announce(env, `${tag(me)} shared a run`, [me], {
     color: best ? GOLD : cleared ? RED : GREY,
-    ...signature(await profile(env, user), 'shared a run'),
+    ...signature(me, 'shared a run'),
     title: `${best ? '🏅' : cleared ? '✅' : '💀'} ${plain(quest)}`,
     description: [
       `# ${cleared && shown ? shown : plain(result)}`,

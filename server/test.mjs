@@ -183,9 +183,13 @@ test('a record is posted once, only for the group, and never twice for the same 
   assert.equal(messages.length, 0);
 
   assert.deepEqual(await kim('PUT', '/records/a', record), { status: 200, posted: true });
-  const [{ embeds: [embed], allowed_mentions: mentions }] = messages;
+  const [{ content, embeds: [embed], allowed_mentions: mentions }] = messages;
   const cells = ({ fields }) => fields.map(({ name, value }) => `${name}: ${value}`);
-  assert.deepEqual(mentions, { parse: [] });
+  // Les deux personnes sont taguées, et personne d'autre ne peut être prévenu.
+  const [kimTag, leoTag] = mentions.users;
+  assert.deepEqual(mentions, { parse: [], users: [kimTag, leoTag] });
+  assert.notEqual(kimTag, leoTag);
+  assert.equal(content, `<@${kimTag}> just beat the record of <@${leoTag}>!`);
   assert.equal(embed.author.name, 'Kim beat the record');
   assert.equal(embed.title, '🏆 Proof of a Hero');
   assert.equal(embed.description, '# 46:04.0\n**1:12.3 faster** than \\*Leo\\*');
@@ -204,6 +208,8 @@ test('a record is posted once, only for the group, and never twice for the same 
   messages.status = 204;
   assert.equal((await leo('PUT', '/records/b', solo)).posted, true);
   assert.match(messages.at(-1).embeds[0].description, /faster\*\* than before$/);
+  assert.equal(messages.at(-1).content, `<@${leoTag}> just beat their own record!`);
+  assert.deepEqual(messages.at(-1).allowed_mentions.users, [leoTag]);
   await kim('PUT', '/records/b', { ...solo, final_ms: solo.previous_ms - 4_250 });
   assert.match(messages.at(-1).embeds[0].description, /\*\*4\.2 s faster/);
 
@@ -229,8 +235,10 @@ test('a run is posted by hand, only by the group, and a double click posts it on
   const both = await Promise.all([ana('POST', '/shared/a', run), ana('POST', '/shared/a', run)]);
   assert.deepEqual(both.map(({ status }) => status).sort(), [200, 429]);
   assert.equal(messages.length, before + 1);
-  const { embeds: [embed], allowed_mentions: mentions } = messages.at(-1);
-  assert.deepEqual(mentions, { parse: [] });
+  const { content, embeds: [embed], allowed_mentions: mentions } = messages.at(-1);
+  assert.equal(mentions.users.length, 1);
+  assert.deepEqual(mentions.parse, []);
+  assert.equal(content, `<@${mentions.users[0]}> shared a run`);
   assert.equal(embed.author.name, 'Ana shared a run');
   assert.equal(embed.title, '🏅 Scorching \\[Simian\\]');
   assert.equal(embed.description, '# 2:05.3\n**Personal best**\n```\n50% █████░░░░░  1:00.0\nEnd ██████████  2:05.3\n```');

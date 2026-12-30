@@ -59,7 +59,7 @@ Pour changer de salon, remplacer le secret. Pour arrêter, l'effacer. Sans ces r
 
 **Forme du message** : tout est écrit par `server/worker.js`, donc la changer ne demande pas de nouvelle version du logiciel. Le temps en grand, la photo Discord de la personne, puis l'arme, l'équipe et l'ancien record ou le DPS. Une run postée à la main montre aussi ses paliers en barres. Or pour un record ou un PB, rouge pour une réussite, gris pour un échec.
 
-Le serveur n'annonce pas deux fois la même chasse, ni plus de 30 records par jour et par compte. Il garde chaque annonce 2 jours. Les messages ne peuvent notifier personne.
+Le serveur n'annonce pas deux fois la même chasse, ni plus de 30 records par jour et par compte. Il garde chaque annonce 2 jours. Chaque message tague la personne qui a fait la run et, pour un record, l'ami qui le détenait. Eux seuls sont prévenus : jamais `@everyone`, ni un nom écrit dans une quête. Si une personne taguée n'est pas sur ce serveur Discord, son tag peut s'afficher mal ; son nom reste écrit dans le cadre.
 
 ## Limites
 
