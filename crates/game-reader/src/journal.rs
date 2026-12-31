@@ -116,6 +116,7 @@ fn complete(run: &mut RunRecord, text: &str) {
             monster.phases = Some(Phases {
                 times: phases_from_log(&readings),
                 damage: None,
+                active: None,
             });
         }
         if lost_end
@@ -242,6 +243,7 @@ mod tests {
             damage: None,
             dps: None,
             first_hit_ms: None,
+            uptime: None,
             monsters: vec![MonsterRecord {
                 target_key: 7,
                 id: 19,
@@ -256,6 +258,7 @@ mod tests {
                     end: Some(75_929),
                 },
                 damage_at_splits: None,
+                active_at_splits: None,
                 phases: None,
             }],
             rejected_health_readings: 2,
@@ -266,11 +269,12 @@ mod tests {
     #[test]
     fn a_log_without_equipment_is_still_readable() {
         let mut old = serde_json::to_value(run()).unwrap();
-        for name in ["equipment", "damage", "dps", "first_hit_ms"] {
+        for name in ["equipment", "damage", "dps", "first_hit_ms", "uptime"] {
             old.as_object_mut().unwrap().remove(name).unwrap();
         }
         let monster = old["monsters"][0].as_object_mut().unwrap();
         monster.remove("damage_at_splits").unwrap();
+        monster.remove("active_at_splits").unwrap();
         assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), run());
     }
 

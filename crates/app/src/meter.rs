@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
 use game_data::Database;
-use game_reader::{MemberName, Party, PartyMember, QuestState};
+use game_reader::{Activity, MemberName, Party, PartyMember, QuestState};
 use serde::Serialize;
 
 use crate::view::weapon_icon;
@@ -20,6 +20,8 @@ pub struct MeterView {
     pub seconds: u32,
     /// Morts et maximum.
     pub deaths: Option<(i64, i64)>,
+    /// Pourcentage du temps que l'utilisateur a passé à taper. Jamais celui des autres.
+    pub uptime: Option<u8>,
     pub rows: Vec<MeterRow>,
 }
 
@@ -60,6 +62,9 @@ pub struct MeterTracker {
     since: Instant,
     seconds: f64,
     deaths: Option<(i64, i64)>,
+    /// Coups de l'utilisateur, depuis le premier vu.
+    activity: Activity,
+    uptime: Option<u8>,
     members: Vec<Seen>,
 }
 
@@ -72,6 +77,8 @@ impl MeterTracker {
             since: now,
             seconds: 0.0,
             deaths: None,
+            activity: Activity::default(),
+            uptime: None,
             members: Vec::new(),
         }
     }
@@ -127,6 +134,8 @@ impl MeterTracker {
         self.frozen = false;
         self.seconds = 0.0;
         self.deaths = None;
+        self.activity = Activity::default();
+        self.uptime = None;
         self.members.clear();
     }
 
@@ -149,6 +158,9 @@ impl MeterTracker {
                 self.members.len() - 1
             });
             let seen = &mut self.members[index];
+            if member.is_self && member.damage > seen.member.damage {
+                self.activity.hit((self.seconds * 1_000.0) as u32);
+            }
             if seen.first_hit.is_none() && member.damage > 0.0 {
                 seen.first_hit = Some(self.seconds);
             }
@@ -166,6 +178,7 @@ impl MeterTracker {
 
     /// Toutes les demi-secondes, comme HunterPie : sinon les chiffres défilent trop vite.
     fn compute(&mut self) {
+        self.uptime = self.activity.uptime((self.seconds * 1_000.0) as u32);
         let total: f64 = self
             .members
             .iter()
@@ -196,6 +209,7 @@ impl MeterTracker {
         MeterView {
             seconds: self.seconds as u32,
             deaths: self.deaths,
+            uptime: self.uptime,
             rows: self
                 .members
                 .iter()
@@ -322,6 +336,26 @@ mod tests {
         // Quête recommencée : le chrono recule et tout repart de zéro.
         let view = hunt.at(2.0, InQuest, Some(3), vec![member(1, 0.0)]);
         assert_eq!(view.unwrap().rows[0].dps, 0);
+    }
+
+    #[test]
+    fn the_uptime_is_only_about_the_user() {
+        use QuestState::{Cleared, InQuest};
+        let mut hunt = Hunt::new();
+        let mut at = |seconds, state, mine, theirs| {
+            let members = vec![member(1, mine), member(2, theirs)];
+            let view = hunt.at(seconds, state, Some(3), members);
+            view.unwrap().uptime
+        };
+        assert_eq!(at(1.0, InQuest, 0.0, 0.0), None);
+        // Un autre tape : rien.
+        assert_eq!(at(5.0, InQuest, 0.0, 50.0), None);
+        at(10.0, InQuest, 100.0, 100.0);
+        assert_eq!(at(12.0, InQuest, 200.0, 200.0), Some(100));
+        assert_eq!(at(20.0, InQuest, 200.0, 900.0), Some(50));
+        assert_eq!(at(40.0, Cleared, 0.0, 0.0), Some(50));
+        // Nouvelle quête : tout repart de zéro.
+        assert_eq!(at(1.0, InQuest, 0.0, 0.0), None);
     }
 
     #[test]

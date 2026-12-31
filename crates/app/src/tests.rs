@@ -29,6 +29,7 @@ fn monster(id: i32, times: [u32; 4]) -> MonsterRecord {
         outcome: (times[3] > 0).then_some(MonsterStatus::Dead),
         splits: splits(times),
         damage_at_splits: None,
+        active_at_splits: None,
         phases: None,
     }
 }
@@ -60,6 +61,7 @@ pub fn run(times: [u32; 4]) -> RunRecord {
         damage: None,
         dps: None,
         first_hit_ms: None,
+        uptime: None,
         monsters: vec![monster(26, times)],
         rejected_health_readings: 0,
     }
@@ -293,6 +295,7 @@ fn gogmazios_is_shown_and_compared_by_phase() {
         hunt.monsters[0].phases = Some(Phases {
             times: phases.map(|time| (time > 0).then_some(time)),
             damage: None,
+            active: None,
         });
         hunt
     };

@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Equipment, Monster, MonsterStatus, QuestSnapshot, QuestState, SplitTimes, TargetTracker,
-    Weapon, quest::INVESTIGATION, splits::MAX_GAP_MS,
+    Activity, Equipment, Monster, MonsterStatus, QuestSnapshot, QuestState, SplitTimes,
+    TargetTracker, Weapon, activity::percent, quest::INVESTIGATION, splits::MAX_GAP_MS,
 };
 
 /// Version du format des journaux.
@@ -56,6 +56,8 @@ pub struct Phases {
     pub times: [Option<u32>; 2],
     /// Dégâts du joueur local depuis le début de la quête, à ces instants.
     pub damage: Option<[Option<u32>; 2]>,
+    /// Temps qu'il a passé à taper, à ces instants. Absent des journaux d'avant la 1.3.0.
+    pub active: Option<[Option<u32>; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +72,8 @@ pub struct MonsterRecord {
     /// Dégâts du joueur local depuis le début de la quête, à 75 %, 50 %, 25 % et à la fin.
     /// Absents des journaux les plus anciens.
     pub damage_at_splits: Option<[Option<u32>; 4]>,
+    /// Temps qu'il a passé à taper, aux mêmes instants. Absent des journaux d'avant la 1.3.0.
+    pub active_at_splits: Option<[Option<u32>; 4]>,
     /// Seulement pour un monstre à phases. Absent des journaux d'avant la 0.9.0, qui gardent
     /// les PV : `SavedRun::parse` les retrouve.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,6 +124,17 @@ impl MonsterRecord {
         });
         vec![phase2, phase3, at_splits[3]]
     }
+
+    /// Temps passé à taper jusqu'à chaque palier affiché.
+    fn actives(&self) -> Vec<Option<u32>> {
+        let at_splits = self.active_at_splits.unwrap_or_default();
+        if !self.has_phases() {
+            return at_splits.to_vec();
+        }
+        let phases = self.phases.unwrap_or_default().active;
+        let [phase2, phase3] = phases.unwrap_or_default();
+        vec![phase2, phase3, at_splits[3]]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,6 +170,9 @@ pub struct RunRecord {
     pub dps: Option<u32>,
     /// Chrono du premier coup du joueur local. Zéro s'il n'a pas été vu.
     pub first_hit_ms: Option<u32>,
+    /// Pourcentage du temps passé à taper, sur la même durée que `dps`. Absent si le premier coup
+    /// n'a pas été vu, et des journaux d'avant la 1.3.0.
+    pub uptime: Option<u8>,
     pub monsters: Vec<MonsterRecord>,
     /// Lectures de PV refusées car illisibles ou absurdes.
     pub rejected_health_readings: u32,
@@ -231,27 +249,72 @@ impl RunRecord {
         self.dps_between(monster.times().into_iter().zip(monster.damages()))
     }
 
-    /// Dégâts par seconde d'une mort à la suivante, dans l'ordre de `hero_monsters`.
-    pub fn hero_dps(&self) -> Vec<Option<u32>> {
-        self.dps_between(self.hero_monsters().into_iter().map(|(_, monster)| {
-            let damage = monster.and_then(|it| it.damage_at_splits?[3]);
-            (monster.and_then(|it| it.splits.end), damage)
-        }))
+    /// Pourcentage de chaque segment passé à taper.
+    pub fn segment_uptime(&self, monster: &MonsterRecord) -> Vec<Option<u8>> {
+        self.uptime_between(monster.times().into_iter().zip(monster.actives()))
     }
 
-    /// `splits` : temps et dégâts du joueur local à chaque palier.
+    /// Dégâts par seconde d'une mort à la suivante, dans l'ordre de `hero_monsters`.
+    pub fn hero_dps(&self) -> Vec<Option<u32>> {
+        self.dps_between(
+            self.at_deaths(|monster| monster.damage_at_splits)
+                .into_iter(),
+        )
+    }
+
+    /// Pourcentage du temps passé à taper d'une mort à la suivante.
+    pub fn hero_uptime(&self) -> Vec<Option<u8>> {
+        self.uptime_between(
+            self.at_deaths(|monster| monster.active_at_splits)
+                .into_iter(),
+        )
+    }
+
+    /// Temps de chaque mort, et le total du joueur local à cet instant.
+    fn at_deaths(
+        &self,
+        totals: impl Fn(&MonsterRecord) -> Option<[Option<u32>; 4]>,
+    ) -> [(Option<u32>, Option<u32>); HERO_MONSTERS.len()] {
+        self.hero_monsters().map(|(_, monster)| {
+            let total = monster.and_then(|it| totals(it)?[3]);
+            (monster.and_then(|it| it.splits.end), total)
+        })
+    }
+
     fn dps_between(
         &self,
         splits: impl Iterator<Item = (Option<u32>, Option<u32>)>,
     ) -> Vec<Option<u32>> {
+        let segments = self.segments(splits).into_iter();
+        segments
+            .map(|it| it.map(|(damage, time)| per_second(damage, time)))
+            .collect()
+    }
+
+    fn uptime_between(
+        &self,
+        splits: impl Iterator<Item = (Option<u32>, Option<u32>)>,
+    ) -> Vec<Option<u8>> {
+        let segments = self.segments(splits).into_iter();
+        segments
+            .map(|it| it.and_then(|(active, time)| percent(active, time)))
+            .collect()
+    }
+
+    /// `splits` : temps et total du joueur local à chaque palier. Renvoie ce que chaque segment a
+    /// ajouté au total, et sa durée.
+    fn segments(
+        &self,
+        splits: impl Iterator<Item = (Option<u32>, Option<u32>)>,
+    ) -> Vec<Option<(u32, u32)>> {
         let mut start = self.first_hit_ms.map(|time| (time, 0));
-        let mut segment = |(time, damage): (Option<u32>, Option<u32>)| {
-            let end = time.zip(damage);
+        let mut segment = |(time, total): (Option<u32>, Option<u32>)| {
+            let end = time.zip(total);
             let ((from, before), (to, after)) = std::mem::replace(&mut start, end).zip(end)?;
             let time = to
                 .checked_sub(from)
                 .filter(|time| *time >= SHORTEST_SEGMENT_MS)?;
-            Some(per_second(after.checked_sub(before)?, time))
+            Some((after.checked_sub(before)?, time))
         };
         splits.map(&mut segment).collect()
     }
@@ -365,6 +428,8 @@ struct Damage {
     last_read: u32,
     /// Temps et total de chaque lecture réussie.
     readings: Vec<(u32, u32)>,
+    /// `None` si le premier coup n'a pas été vu.
+    activity: Option<Activity>,
 }
 
 impl Damage {
@@ -531,6 +596,7 @@ impl RunTracker {
                 damage: None,
                 dps: None,
                 first_hit_ms: None,
+                uptime: None,
                 monsters: Vec::new(),
                 rejected_health_readings: 0,
             },
@@ -599,18 +665,33 @@ impl ActiveRun {
 
     /// Mêmes règles que le DPS meter.
     fn track_damage(&mut self, total: f32, elapsed: u32) {
-        let damage = self.damage.get_or_insert(Damage {
+        let damage = self.damage.get_or_insert_with(|| Damage {
             total,
             // Déjà des dégâts : premier coup inconnu, on compte depuis le début.
             first_hit: if total > 0.0 { 0 } else { elapsed },
             last_read: elapsed,
             readings: Vec::new(),
+            activity: if total <= 0.0 {
+                Some(Activity::default())
+            } else {
+                // Une quête de terrain part d'un coup donné au monstre : c'est le premier.
+                (elapsed <= START_WINDOW_MS).then(|| {
+                    let mut activity = Activity::default();
+                    activity.hit(elapsed);
+                    activity
+                })
+            },
         });
         damage.last_read = elapsed;
         // Une lecture ratée ne doit pas faire retomber les dégâts à zéro.
         if total > 0.0 {
             if damage.total <= 0.0 {
                 damage.first_hit = elapsed;
+            }
+            if total > damage.total
+                && let Some(activity) = &mut damage.activity
+            {
+                activity.hit(elapsed);
             }
             damage.total = total;
         }
@@ -700,9 +781,16 @@ impl ActiveRun {
                         damage.at(split?)
                     }
                 };
+                // Sans lecture autour du palier, des coups ont pu manquer.
+                let active_at = |split: Option<u32>| {
+                    at(split)?;
+                    Some(damage.activity.as_ref()?.active_until(split?))
+                };
                 monster.damage_at_splits = Some(monster.splits.all().map(at));
+                monster.active_at_splits = Some(monster.splits.all().map(active_at));
                 if let Some(phases) = &mut monster.phases {
                     phases.damage = Some(phases.times.map(at));
+                    phases.active = Some(phases.times.map(active_at));
                 }
             }
         }
@@ -711,6 +799,10 @@ impl ActiveRun {
             damage: damage.map(Damage::total),
             dps: damage.map(|damage| damage.average(kill)),
             first_hit_ms: damage.map(|damage| damage.first_hit),
+            uptime: damage.and_then(|damage| {
+                let activity = damage.activity.as_ref()?;
+                activity.uptime(kill.unwrap_or(damage.last_read))
+            }),
             final_ms: cleared.then_some(kill_ms.or(official_ms)).flatten(),
             kill_ms,
             official_ms,
@@ -733,6 +825,7 @@ impl Target {
                 outcome: None,
                 splits: SplitTimes::default(),
                 damage_at_splits: None,
+                active_at_splits: None,
                 phases: None,
             },
             tracker: TargetTracker::default(),
@@ -767,6 +860,7 @@ impl Target {
             phases: self.record.has_phases().then(|| Phases {
                 times: self.tracker.phases(),
                 damage: None,
+                active: None,
             }),
             ..self.record.clone()
         }
@@ -1000,6 +1094,60 @@ mod tests {
     }
 
     #[test]
+    fn the_uptime_stops_three_seconds_after_a_hit() {
+        let hit = |elapsed, percent, damage: f32| Observation {
+            damage: Some(damage),
+            ..hunting(elapsed, percent)
+        };
+        let dead = Observation {
+            damage: Some(900.0),
+            ..seen(QuestState::InQuest, 21_000, vec![monster(0.0, DEAD)])
+        };
+        let mut steps = vec![
+            hit(100, 100.0, 0.0),
+            hit(1_000, 90.0, 100.0),
+            hit(4_000, 80.0, 200.0),
+            // Une lecture sans nouveau dégât n'est pas un coup.
+            hit(6_000, 76.0, 200.0),
+            hit(10_980, 76.0, 200.0),
+            hit(11_000, 74.0, 300.0),
+            hit(11_020, 74.0, 300.0),
+            hit(14_000, 60.0, 400.0),
+            hit(17_000, 60.0, 500.0),
+            hit(20_000, 60.0, 600.0),
+            dead.clone(),
+        ];
+        // L'écran de fin ne fait pas baisser le chiffre.
+        let mut end = dead;
+        end.quest.elapsed_ms = Some(60_000.0);
+        end.quest.state = QuestState::Cleared;
+        steps.push(end.clone());
+        let mut run = play(&mut tracker(), &steps).remove(0);
+        // Actif de 1 à 7 s puis de 11 à 21 s, sur 20 s.
+        assert_eq!(run.uptime, Some(80));
+        let uptime = |run: &RunRecord| run.segment_uptime(&run.monsters[0]);
+        assert_eq!(uptime(&run)[0], Some(60));
+        assert_eq!(run.monsters[0].active_at_splits.unwrap()[3], Some(16_000));
+        // Journal d'avant, ou données absurdes.
+        run.monsters[0].active_at_splits = Some([Some(u32::MAX), Some(1), None, Some(5)]);
+        assert_eq!(uptime(&run), [Some(100), None, None, None]);
+        run.monsters[0].active_at_splits = None;
+        assert_eq!(uptime(&run), [None; 4]);
+
+        // Quête de terrain : elle commence par un coup.
+        let mut field = steps.clone();
+        field[0].damage = Some(50.0);
+        let field = play(&mut tracker(), &field).remove(0);
+        assert_eq!((field.first_hit_ms, field.uptime), (Some(0), Some(81)));
+        assert_eq!(uptime(&field)[0], Some(63));
+
+        // Lancé en cours de chasse : le début manque, donc pas de chiffre.
+        let late = play(&mut tracker(), &steps[2..]).remove(0);
+        assert!(late.dps.is_some());
+        assert_eq!((late.uptime, uptime(&late)), (None, vec![None; 4]));
+    }
+
+    #[test]
     fn gogmazios_is_split_by_phase() {
         let step = |elapsed, percent, damage| {
             let mut step = hunting(elapsed, percent);
@@ -1035,6 +1183,7 @@ mod tests {
             run.segment_dps(&run.monsters[0]),
             [Some(1_000), Some(1_000), Some(1_600)]
         );
+        assert_eq!(run.segment_uptime(&run.monsters[0]), [Some(100); 3]);
         // Les anciens paliers restent dans le fichier, pour les versions d'avant.
         assert_eq!(run.monsters[0].splits.hp75, Some(5_000));
 

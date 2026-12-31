@@ -27,6 +27,8 @@ pub struct SplitTable {
     pub times: Vec<Option<u32>>,
     /// Dégâts par seconde de l'auteur de la run, pour chaque segment.
     pub dps: Vec<Option<u32>>,
+    /// Pourcentage de chaque segment qu'il a passé à taper.
+    pub uptime: Vec<Option<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -63,6 +65,7 @@ pub struct RunRow {
     /// Dégâts de l'auteur de la run. `None` pour les runs d'avant cet ajout.
     pub damage: Option<u32>,
     pub dps: Option<u32>,
+    pub uptime: Option<u8>,
     pub pb: PbStatus,
     pub has_note: bool,
     /// Seulement si elle vient d'un autre appareil du même compte.
@@ -161,6 +164,7 @@ fn tables(database: &Database, run: &RunRecord) -> Vec<SplitTable> {
             names: hero_names(database, run),
             times: run.times().unwrap_or_default(),
             dps: run.hero_dps(),
+            uptime: run.hero_uptime(),
         }];
     }
     let several = run.monsters.len() > 1;
@@ -170,6 +174,7 @@ fn tables(database: &Database, run: &RunRecord) -> Vec<SplitTable> {
         names: monster.split_names().iter().map(|&it| it.into()).collect(),
         times: monster.times(),
         dps: run.segment_dps(monster),
+        uptime: run.segment_uptime(monster),
     };
     run.monsters.iter().map(table).collect()
 }
@@ -261,6 +266,7 @@ pub fn row(database: &Database, runs: &[SavedRun], index: usize, has_note: bool)
         official_ms: run.official_ms,
         damage: run.damage,
         dps: run.dps,
+        uptime: run.uptime,
         pb: pb_status(runs, index),
         has_note,
         device: None,

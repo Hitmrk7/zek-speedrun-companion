@@ -3,6 +3,7 @@
 //! Lecture seule : aucune écriture en mémoire, aucune injection.
 //! Voir les limites du logiciel dans `README.md`.
 
+mod activity;
 mod addresses;
 mod crypto;
 mod details;
@@ -20,6 +21,7 @@ mod reader;
 mod run;
 mod splits;
 
+pub use activity::Activity;
 pub use addresses::AddressMap;
 pub use details::{Ailment, Gauge, MonsterDetails, read_details, read_target};
 pub use equipment::{EquipSlot, Equipment, EquippedItem, read_equipment};

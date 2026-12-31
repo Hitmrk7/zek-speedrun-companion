@@ -8,7 +8,7 @@ const { listen } = window.__TAURI__.event;
 const row = (name, rank, color, weapon, attack, element, affinity, damage, dps, percent, share) =>
   ({ name, rank, color, weapon, attack, element, affinity, damage, dps, percent, share, is_self: color === 'self', increasing: true });
 const SAMPLE = {
-  seconds: 606, deaths: [0, 3],
+  seconds: 606, deaths: [0, 3], uptime: 82,
   rows: [
     row('Drag to move', 95, 'self', 'weapon-long-sword', 230, 408, 30, 503700, 831, 57, 1),
     row('Example', 64, 'second', 'weapon-bow', 182, 520, 40, 297000, 490, 34, 0.59),
@@ -60,6 +60,8 @@ function draw() {
   document.body.replaceChildren(h('section', { class: 'meter' },
     h('header', {},
       h('span', {}, picture('', 'stopwatch'), clock(shown.seconds)),
+      // The user's own uptime, never the others'.
+      shown.uptime != null && h('span', { class: 'uptime' }, 'Uptime', h('b', {}, `${shown.uptime}%`)),
       shown.deaths && h('span', {}, picture('', 'skull'), shown.deaths.join('/'))),
     h('div', { class: 'rows' }, shown.rows.map(line))));
 }

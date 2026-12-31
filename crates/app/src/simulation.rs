@@ -144,9 +144,12 @@ fn heroes(progress: f32) -> Vec<Monster> {
         .collect()
 }
 
-/// Le joueur tape de plus en plus fort : chaque segment a un DPS différent.
+/// Le joueur tape de plus en plus fort : chaque segment a un DPS différent. Il s'arrête 30 secondes
+/// en milieu de chasse, pour l'uptime.
 fn own_damage(progress: f32) -> f32 {
-    40_000.0 * progress.clamp(0.0, 1.0).powf(1.5)
+    let resting = (0.4..0.55).contains(&progress);
+    let done = if resting { 0.4 } else { progress };
+    40_000.0 * done.clamp(0.0, 1.0).powf(1.5)
 }
 
 /// Deux joueurs et un chasseur de soutien. Le premier change en cours de chasse.

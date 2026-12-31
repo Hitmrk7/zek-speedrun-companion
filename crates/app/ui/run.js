@@ -4,6 +4,8 @@ import { playersText } from './list.js';
 const tone = (ms) => (ms == null ? '' : ms <= 0 ? 'ahead' : 'behind');
 const subtract = (a, b) => (a == null || b == null ? null : a - b);
 
+const UPTIME = 'Time spent hitting, from your first hit. It stops 3 seconds after a hit.';
+
 function runLabel(other) {
   const kind = other.pb === 'current' ? 'PB' : other.pb === 'beaten' ? 'old PB' : other.result === 'Cleared' ? null : other.result.toLowerCase();
   return `Run ${other.number}${kind ? ` (${kind})` : ''}`;
@@ -53,22 +55,25 @@ function header(run, best, details, owner) {
       h('div', {}, h('dt', {}, 'Best possible time'), h('dd', {}, time(details.best_possible_ms))),
       h('div', {}, h('dt', {}, 'Average'), h('dd', {}, time(details.average_ms))),
       run.dps != null && run.damage != null && h('div', {}, h('dt', {}, owner ? 'Average DPS' : 'Your average DPS'), h('dd', {}, run.dps.toLocaleString('en-US')),
-        h('dd', { class: 'total' }, `${run.damage.toLocaleString('en-US')} damage`))),
+        h('dd', { class: 'total' }, `${run.damage.toLocaleString('en-US')} damage`)),
+      !owner && run.uptime != null && h('div', { title: UPTIME }, h('dt', {}, 'Your uptime'), h('dd', {}, `${run.uptime}%`))),
     h('p', { class: 'run-meta' }, [owner && `Run by ${owner}`, order, date, health, `Game ver. ${run.game_version}`].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
-/** `dps`: damage per second from the previous split to this one. Missing from older runs. */
-function splitsTable(table, theirs) {
-  const { times: mine, dps } = table;
+/** `dps` and `uptime`: from the previous split to this one. Missing from older runs. The uptime is only shown on one's own runs. */
+function splitsTable(table, theirs, owner) {
+  const { times: mine, dps, uptime } = table;
   const segments = segmentNames(table);
   const known = dps.some((value) => value != null);
-  return h('table', { class: known ? 'splits with-dps' : 'splits' },
-    h('thead', {}, h('tr', {}, [table.by_monster ? 'Monster' : 'HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS'].filter(Boolean).map((label) => h('th', { scope: 'col' }, label)))),
+  const active = !owner && uptime.some((value) => value != null);
+  return h('table', { class: ['splits', known && 'with-dps', active && 'with-uptime'].filter(Boolean).join(' ') },
+    h('thead', {}, h('tr', {}, [table.by_monster ? 'Monster' : 'HP', 'Compared', 'Diff', 'This run', known && 'Segment DPS', active && 'Uptime'].filter(Boolean).map((label) => h('th', { scope: 'col', title: label === 'Uptime' ? UPTIME : null }, label)))),
     h('tbody', {}, table.names.map((label, index) => {
       const gap = subtract(mine[index], theirs?.[index]);
       return h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'muted' }, time(theirs?.[index])),
         h('td', { class: `strong ${tone(gap)}` }, diff(gap)), h('td', { class: 'strong' }, time(mine[index])),
-        known && h('td', { title: segments[index] }, dps[index]?.toLocaleString('en-US') ?? DASH));
+        known && h('td', { title: segments[index] }, dps[index]?.toLocaleString('en-US') ?? DASH),
+        active && h('td', { title: segments[index] }, uptime[index] == null ? DASH : `${uptime[index]}%`));
     })));
 }
 
@@ -209,7 +214,7 @@ export function runPage(details, { load, saveNote, share, owner }) {
       const theirs = compared?.splits[index];
       return [
         table.title && h('h3', {}, table.title),
-        splitsTable(table, theirs),
+        splitsTable(table, theirs, owner),
       ].filter(Boolean);
     }));
     segmentsBlock.hidden = !compared;
