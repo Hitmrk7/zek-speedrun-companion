@@ -42,7 +42,8 @@ select:hover { background: var(--raise-more); }
   select { display: flex; align-items: center; gap: 12px; }
   select::picker-icon { content: ''; width: 7px; height: 7px; margin: -4px 2px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
   ::picker(select) { margin-top: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--raise-more); box-shadow: 0 16px 40px rgba(0, 0, 0, .6); }
-  option { min-height: 38px; padding: 0 12px; border-radius: 4px; }
+  optgroup { padding: 4px 0 0; color: var(--muted); font-size: 15px; font-weight: 600; }
+  option { font-size: 17px; font-weight: 400; color: var(--paper); min-height: 38px; padding: 0 12px; border-radius: 4px; }
   option:hover, option:focus-visible { outline: 0; background: #313b47; }
   option::checkmark { display: none; }
   option:checked { font-weight: 600; box-shadow: inset 3px 0 var(--red); }

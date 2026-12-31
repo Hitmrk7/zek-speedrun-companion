@@ -2,7 +2,7 @@ import { DASH, h, icon, time } from './format.js';
 
 // Kept while the program is open, so coming back from a run changes nothing.
 const state = {
-  group: 'monster', selected: null, weapon: '', players: '', result: '',
+  group: 'monster', selected: null, weapon: '', players: '', result: 'cleared',
   sort: 'date', descending: true,
 };
 
@@ -137,7 +137,7 @@ export function listPage(runs, open, changed) {
       && (!state.weapon || run.weapon === state.weapon)
       && (!state.players || String(run.players) === state.players)
       && RESULTS[state.result][1](run)));
-    const filtered = state.selected != null || state.weapon || state.players || state.result;
+    const filtered = state.selected != null || state.weapon || state.players || state.result !== 'cleared';
 
     const heading = ([key, label]) => h('th', {
       scope: 'col', class: key === 'time' ? 'right' : null,
@@ -169,13 +169,13 @@ export function listPage(runs, open, changed) {
         h('div', { class: 'filters' }, weapon, players, result,
           filtered && h('button', {
             type: 'button', class: 'button quiet',
-            onclick: () => { Object.assign(state, { selected: null, weapon: '', players: '', result: '' }); changed(); },
+            onclick: () => { Object.assign(state, { selected: null, weapon: '', players: '', result: 'cleared' }); changed(); },
           }, 'Clear filters')),
         shown.length > 0
           ? h('table', { class: 'runs-table' }, h('thead', {}, h('tr', {}, COLUMNS.map(heading))), h('tbody', {}, shown.map(line)))
           : h('p', { class: 'empty' }, runs.length === 0
             ? 'No runs yet. Keep this program open and start a quest: the run is saved here when it ends.'
-            : 'No runs match these filters.')));
+            : state.result === 'cleared' ? 'No cleared runs here. Choose “All results” to see the others.' : 'No runs match these filters.')));
   };
   draw();
   return root;

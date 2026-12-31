@@ -114,7 +114,8 @@ function followAccount(next) {
 async function showRun(id, friend = null) {
   keepScroll();
   openRun = id;
-  const load = (run) => (friend ? invoke('friend_run_details', { friend, id: run }) : invoke('run_details', { id: run }));
+  // A run can be compared with one of another hunter: `whose` is null for one's own.
+  const load = (run, whose = friend) => (whose ? invoke('friend_run_details', { friend: whose, id: run }) : invoke('run_details', { id: run }));
   try {
     const [details, owner] = await Promise.all([load(id), friend && invoke('friends').then(({ friends }) => friends.find((other) => other.id === friend)?.name)]);
     if (openRun !== id) return;

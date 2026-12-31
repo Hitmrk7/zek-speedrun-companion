@@ -6,7 +6,9 @@ const subtract = (a, b) => (a == null || b == null ? null : a - b);
 
 const UPTIME = 'Time spent hitting, from your first hit. It stops 3 seconds after a hit.';
 
+/** `other`: a run of the same hunter, or the best one of someone else in the group. */
 function runLabel(other) {
+  if (other.name) return `${other.name}, ${other.weapon}, ${time(other.final_ms)}`;
   const kind = other.pb === 'current' ? 'PB' : other.pb === 'beaten' ? 'old PB' : other.result === 'Cleared' ? null : other.result.toLowerCase();
   return `Run ${other.number}${kind ? ` (${kind})` : ''}`;
 }
@@ -189,8 +191,9 @@ function shareButton(share) {
 /** `owner`: the friend who did this run. Their notes are private, so there is nothing to write. */
 export function runPage(details, { load, saveNote, share, owner }) {
   const { run, comparisons } = details;
+  const rivals = details.rivals.map((rival) => ({ ...rival, name: rival.friend == null ? 'You' : rival.name }));
   const best = comparisons.find((other) => other.id === details.compare_to);
-  let compared = best ?? comparisons.at(-1);
+  let compared = best ?? comparisons.at(-1) ?? rivals[0];
   let showChanges = false;
   let otherDetails = null;
 
@@ -201,11 +204,15 @@ export function runPage(details, { load, saveNote, share, owner }) {
   const segmentsBlock = h('details', { class: 'more' }, h('summary', {}, 'Time gained or lost per segment'), segments);
   const equipment = h('ul', { class: 'pieces' });
   const button = h('button', { type: 'button', class: 'button', onclick: () => { showChanges = !showChanges; draw(); } });
+  // Two hunters can have runs with the same name: the place in the list tells them apart.
+  const choices = [...[...comparisons].reverse(), ...rivals];
+  const options = (list) => list.map((other) => h('option', { value: String(choices.indexOf(other)), selected: other === compared }, runLabel(other)));
+  const group = (label, list) => list.length > 0 && h('optgroup', { label }, options(list));
   const select = h('select', { 'aria-label': 'Compare to', onchange: () => {
-    compared = comparisons.find((other) => other.id === select.value);
+    compared = choices[Number(select.value)];
     otherDetails = null;
     update();
-  } }, [...comparisons].reverse().map((other) => h('option', { value: other.id, selected: other === compared }, runLabel(other))));
+  } }, group(owner ? `Runs by ${owner}` : 'Your runs', choices.slice(0, comparisons.length)), group(owner ? 'You and your friends' : 'Your friends', rivals));
 
   function draw() {
     const known = otherDetails?.equipment.length > 0;
@@ -226,7 +233,7 @@ export function runPage(details, { load, saveNote, share, owner }) {
     equipment.replaceChildren(...details.equipment.map((piece) => pieceRow(piece, active ? otherDetails.equipment : null, tip)));
     skills.replaceChildren(...(details.equipment.length > 0 ? skillsList(details.skills, active ? otherDetails.skills : null).flat(Infinity).filter(Boolean) : []));
     button.hidden = !known || details.equipment.length === 0;
-    button.textContent = `Show changes vs. run ${compared?.number}`;
+    button.textContent = `Show changes vs. ${compared?.name ?? `run ${compared?.number}`}`;
     button.setAttribute('aria-pressed', String(active));
     button.classList.toggle('primary', active);
   }
@@ -235,7 +242,7 @@ export function runPage(details, { load, saveNote, share, owner }) {
     draw();
     const wanted = compared;
     if (!wanted) return;
-    const loaded = await load(wanted.id).catch(() => null);
+    const loaded = await load(wanted.id, wanted.friend).catch(() => null);
     if (compared === wanted && loaded) {
       otherDetails = loaded;
       draw();
@@ -269,7 +276,7 @@ export function runPage(details, { load, saveNote, share, owner }) {
     !owner && shareButton(share),
     h('section', { class: 'times' },
       h('div', { class: 'section-head' }, h('h2', {}, 'Splits'),
-        comparisons.length > 0 ? h('label', { class: 'muted compare' }, 'Compare to', select) : h('span', { class: 'muted' }, 'Nothing to compare yet')),
+        choices.length > 0 ? h('label', { class: 'muted compare' }, 'Compare to', select) : h('span', { class: 'muted' }, 'Nothing to compare yet')),
       splits,
       segmentsBlock),
     h('section', {},

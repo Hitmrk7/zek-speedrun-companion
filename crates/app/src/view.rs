@@ -6,6 +6,8 @@ use game_reader::{
 };
 use serde::Serialize;
 
+use crate::records::{Hunter, is_same_hunt};
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MonsterView {
     pub number: i32,
@@ -84,6 +86,19 @@ pub struct Comparison {
     pub splits: Vec<Option<Vec<Option<u32>>>>,
 }
 
+/// La meilleure run d'une autre personne du groupe, avec une arme, sur la même chasse.
+#[derive(Debug, Serialize)]
+pub struct Rival {
+    /// Absent : l'utilisateur, sur la page d'un ami.
+    pub friend: Option<String>,
+    pub name: String,
+    pub id: String,
+    pub weapon: &'static str,
+    pub final_ms: u32,
+    /// Comme dans `Comparison`.
+    pub splits: Vec<Option<Vec<Option<u32>>>>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SkillLine {
     pub name: String,
@@ -127,6 +142,8 @@ pub struct RunDetails {
     pub comparisons: Vec<Comparison>,
     /// Comparaison proposée : le PB, ou l'ancien PB si cette run est le PB.
     pub compare_to: Option<String>,
+    /// Les autres personnes du groupe, la plus rapide d'abord.
+    pub rivals: Vec<Rival>,
     /// Somme des meilleurs segments de toutes les runs comparables.
     pub best_possible_ms: Option<u32>,
     pub average_ms: Option<u32>,
@@ -394,6 +411,49 @@ fn slot_order(slot: EquipSlot) -> usize {
     }
 }
 
+/// Les meilleures runs du groupe sur la même chasse que `run`, une par personne et par arme.
+/// `owner` : la place dans `people` de la personne qui a fait `run`.
+pub fn rivals(people: &[Hunter], owner: usize, run: &RunRecord) -> Vec<Rival> {
+    let Some(key) = run.hunt_key() else {
+        return Vec::new();
+    };
+    let mut found: Vec<(Rival, Weapon)> = Vec::new();
+    for (index, person) in people.iter().enumerate() {
+        if index == owner {
+            continue;
+        }
+        let first = found.len();
+        for SavedRun { id, run: other } in person.runs {
+            let (Some(final_ms), Some(weapon)) = (other.final_ms, other.weapon) else {
+                continue;
+            };
+            // Ensemble dans la même chasse, les temps sont les mêmes : rien à comparer.
+            if other.result != RunResult::Cleared
+                || other.hunt_key().as_ref() != Some(&key)
+                || is_same_hunt(run, other)
+            {
+                continue;
+            }
+            let rival = Rival {
+                friend: person.id.map(str::to_owned),
+                name: person.name.to_owned(),
+                id: id.clone(),
+                weapon: weapon.name(),
+                final_ms,
+                splits: aligned_splits(run, other),
+            };
+            match found[first..].iter_mut().find(|(_, used)| *used == weapon) {
+                Some((best, _)) if final_ms < best.final_ms => *best = rival,
+                Some(_) => {}
+                None => found.push((rival, weapon)),
+            }
+        }
+    }
+    let mut rivals: Vec<_> = found.into_iter().map(|(rival, _)| rival).collect();
+    rivals.sort_by_key(|rival| rival.final_ms);
+    rivals
+}
+
 pub fn details(database: &Database, runs: &[SavedRun], index: usize, note: String) -> RunDetails {
     let run = &runs[index].run;
     let category: Vec<usize> = (0..runs.len())
@@ -470,6 +530,7 @@ pub fn details(database: &Database, runs: &[SavedRun], index: usize, note: Strin
         run: row(database, runs, index, !note.is_empty()),
         comparisons,
         compare_to,
+        rivals: Vec::new(),
         best_possible_ms: best_possible(&category),
         average_ms: average(&category),
         equipment,

@@ -69,7 +69,7 @@ pub struct Records {
 }
 
 /// Deux joueurs du groupe dans la même quête ne se battent pas l'un l'autre.
-fn is_same_hunt(one: &RunRecord, other: &RunRecord) -> bool {
+pub fn is_same_hunt(one: &RunRecord, other: &RunRecord) -> bool {
     let (Some(a), Some(b)) = (one.final_ms, other.final_ms) else {
         return false;
     };

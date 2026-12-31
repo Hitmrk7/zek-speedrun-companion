@@ -10,7 +10,7 @@ Chrono, paliers et journal de runs pour Monster Hunter Wilds, sous Windows. L'in
 - Chaque élément se coche, se déplace, se redimensionne et se rend plus ou moins transparent dans « Options ». Une seule case les cache tous ; les runs s'enregistrent quand même.
 - **Accueil** : dernière run, PB à battre, progression et semaine en un coup d'œil.
 - **Journal** : toutes les runs, filtrées par monstre, quête, arme, nombre de joueurs et résultat.
-- **Fiche de run** : temps, DPS et uptime du joueur, moyens et par segment, équipement, jewels et skills, comparés à une autre run.
+- **Fiche de run** : temps, DPS et uptime du joueur, moyens et par segment, équipement, jewels et skills, comparés à une autre run, à soi ou d'un ami.
 - **Compte facultatif** : on se connecte avec Discord et on retrouve ses runs, ses PB et ses notes sur tous ses appareils, avec une page de profil.
 - **Amis et classement** : on s'ajoute avec un code ami, on visite le profil de l'autre, et un classement compare les meilleurs temps sur les mêmes chasses.
 - **Records du groupe** : une notification dans le logiciel et par-dessus le jeu quand quelqu'un bat le meilleur temps du groupe, et un message sur le salon Discord du groupe s'il est réglé. Un bouton y poste aussi n'importe laquelle de ses runs.

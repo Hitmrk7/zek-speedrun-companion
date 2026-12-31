@@ -98,7 +98,11 @@ fn run_details(app: State<App>, id: &str) -> Result<RunDetails, String> {
         .as_ref()
         .and_then(|notes| notes.get(id).cloned())
         .unwrap_or_default();
-    Ok(view::details(&app.database, &runs, index, note))
+    let mut details = view::details(&app.database, &runs, index, note);
+    details.rivals = app
+        .account
+        .with_group(&runs, |people| view::rivals(people, 0, &runs[index].run));
+    Ok(details)
 }
 
 #[tauri::command]

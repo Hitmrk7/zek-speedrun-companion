@@ -7,7 +7,8 @@ use game_reader::{
 };
 
 use crate::overlay::{Color, overlay_view};
-use crate::view::{PbStatus, details, row};
+use crate::records::Hunter;
+use crate::view::{PbStatus, details, rivals, row};
 
 fn splits(times: [u32; 4]) -> SplitTimes {
     let [hp75, hp50, hp25, end] = times.map(|time| (time > 0).then_some(time));
@@ -420,4 +421,67 @@ fn proof_of_a_hero_shows_the_quest_timer_at_each_death() {
     // Uth Duna était déjà mort à ce moment dans le PB.
     let late = overlay_view(&database, &runs, &now, 410_000, false);
     assert_eq!((late.diff, late.color), (Some(10_000), Color::Behind));
+}
+
+#[test]
+fn a_run_is_compared_with_the_best_of_each_friend_on_the_same_hunt() {
+    let with = |weapon, players, started_at_ms, times| RunRecord {
+        weapon: Some(weapon),
+        players: Some(players),
+        started_at_ms,
+        ..run(times)
+    };
+    let blades = Weapon::DualBlades;
+    let mine = save([
+        with(blades, 1, 0, PB),
+        with(blades, 2, 5_000_000, [10_000, 20_000, 30_000, 40_000]),
+    ]);
+    let ann = save([
+        with(blades, 1, 0, [40_000, 80_000, 120_000, 170_000]),
+        with(blades, 1, 0, [30_000, 70_000, 110_000, 150_000]),
+        with(Weapon::Bow, 1, 0, [50_000, 90_000, 130_000, 160_000]),
+        // Abandonnée, puis un autre nombre de joueurs.
+        with(blades, 1, 0, [1_000, 2_000, 0, 0]),
+        with(blades, 3, 0, [1_000, 2_000, 3_000, 4_000]),
+    ]);
+    // La même chasse à deux, vue de l'autre PC.
+    let ben = save([with(blades, 2, 5_001_000, [10_000, 20_000, 30_000, 40_100])]);
+    let people = [
+        (None, "you", &mine),
+        (Some("a"), "Ann", &ann),
+        (Some("b"), "Ben", &ben),
+    ]
+    .map(|(id, name, runs)| Hunter { id, name, runs });
+    let found = |owner: usize, index: usize| -> Vec<_> {
+        let run = &people[owner].runs[index].run;
+        let rivals = rivals(&people, owner, run).into_iter();
+        rivals
+            .map(|it| (it.name, it.id, it.weapon, it.final_ms, it.splits))
+            .collect()
+    };
+    let row = |name: &str, id: &str, weapon: Weapon, times: [u32; 4]| {
+        let splits = vec![Some(times.map(Some).to_vec())];
+        (
+            name.to_owned(),
+            id.to_owned(),
+            weapon.name(),
+            times[3],
+            splits,
+        )
+    };
+    assert_eq!(
+        found(0, 0),
+        [
+            row("Ann", "run-1", blades, [30_000, 70_000, 110_000, 150_000]),
+            row(
+                "Ann",
+                "run-2",
+                Weapon::Bow,
+                [50_000, 90_000, 130_000, 160_000]
+            ),
+        ]
+    );
+    assert_eq!(found(0, 1), []);
+    // Sur la page d'un ami, l'utilisateur est dans la liste.
+    assert_eq!(found(1, 0), [row("you", "run-0", blades, PB)]);
 }

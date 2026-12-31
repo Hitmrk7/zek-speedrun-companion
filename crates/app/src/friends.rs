@@ -363,14 +363,18 @@ pub fn friend_profile(app: State<App>, id: &str) -> Result<FriendProfile, String
 
 #[tauri::command]
 pub fn friend_run_details(app: State<App>, friend: &str, id: &str) -> Result<RunDetails, String> {
-    app.account.with_friends(|_, friends| {
-        friends.friend(friend).ok_or(NOT_A_FRIEND)?;
-        let runs = friends.runs(friend);
+    let mine = lock(&app.runs);
+    app.account.with_group(&mine, |people| {
+        let owner = people.iter().position(|person| person.id == Some(friend));
+        let owner = owner.ok_or(NOT_A_FRIEND)?;
+        let runs = people[owner].runs;
         let index = runs
             .iter()
             .position(|saved| saved.id == id)
             .ok_or("This run no longer exists.")?;
-        Ok(view::details(&app.database, runs, index, String::new()))
+        let mut details = view::details(&app.database, runs, index, String::new());
+        details.rivals = view::rivals(people, owner, &runs[index].run);
+        Ok(details)
     })
 }
 
